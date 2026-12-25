@@ -1,0 +1,5 @@
+Package {
+    name: "feed"
+    version: "0.1.0"
+    entry: "feed.main"
+}
