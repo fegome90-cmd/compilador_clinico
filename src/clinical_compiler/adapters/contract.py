@@ -23,6 +23,7 @@ optional and never invented, and it is never conflated with any
 compiler-assigned certainty — this module assigns none.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -43,6 +44,7 @@ __all__ = [
     "FieldContract",
     "StructuredFeedFact",
     "map_record",
+    "raw_value_violation",
 ]
 
 
@@ -131,6 +133,25 @@ class ContractEvaluation:
 def _reject(code: DiagnosticCode, message: str) -> ContractEvaluation:
     """Build a rejected evaluation carrying one mapped diagnostic."""
     return ContractEvaluation(fact=None, diagnostic=Diagnostic(code, message))
+
+
+def raw_value_violation(
+    raw_value: object, field_contract: FieldContract
+) -> Diagnostic | None:
+    """Check the exact field type and finite representation at both IR entrances."""
+    field_id = field_contract.field_id
+    if raw_value is not None and type(raw_value) not in field_contract.raw_value_types:
+        return Diagnostic(
+            DiagnosticCode.TYPE_ERROR,
+            f"raw_value of type {type(raw_value).__name__!r} is not admissible"
+            f" for field {field_id!r}",
+        )
+    if type(raw_value) is float and not math.isfinite(raw_value):
+        return Diagnostic(
+            DiagnosticCode.TYPE_ERROR,
+            f"raw_value for field {field_id!r} must be finite",
+        )
+    return None
 
 
 def map_record(record: object) -> ContractEvaluation:
@@ -235,12 +256,9 @@ def map_record(record: object) -> ContractEvaluation:
             )
 
     raw_value = rec["raw_value"]
-    if raw_value is not None and type(raw_value) not in field_contract.raw_value_types:
-        return _reject(
-            DiagnosticCode.TYPE_ERROR,
-            f"raw_value of type {type(raw_value).__name__!r} is not admissible"
-            f" for field {field_id!r}",
-        )
+    violation = raw_value_violation(raw_value, field_contract)
+    if violation is not None:
+        return ContractEvaluation(fact=None, diagnostic=violation)
 
     fact = SourceFactIR(
         fact_id=fact_id,

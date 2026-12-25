@@ -86,6 +86,8 @@ render identical bytes. This stage never imports ``pipeline`` or
 :mod:`clinical_compiler.pipeline_types`.
 """
 
+import math
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
@@ -103,6 +105,13 @@ __all__ = [
 ]
 
 _UNASSESSED_GLYPH: str = "unknown"
+
+# In R1 the trailing missingness/provenance groups delimit verbatim
+# glyphs. Reject a reference containing an alternate terminal suffix,
+# rather than escaping or rewriting it. Ordinary brackets are allowed.
+_ALTERNATE_SUFFIX: Final[re.Pattern[str]] = re.compile(
+    r" \[[a-z_]+\](?: \[[^\s\]]+ .*\])?\Z"
+)
 
 # FC-11 presentation-role vocabulary (audit remediation ROUND 2,
 # 2026-08-30): the mode → allowed-roles mapping, FROZEN as literals.
@@ -200,6 +209,8 @@ def _value_glyph(value: ClinicalValue) -> str | None:
     """
     if value.missingness is Missingness.PRESENT:
         raw = value.value
+        if type(raw) is float and not math.isfinite(raw):
+            return None
         if type(raw) is str or type(raw) is int or type(raw) is float:
             if type(raw) is str and _has_line_break(raw):
                 return None
@@ -329,6 +340,8 @@ def render_document(
                         f" U+{ord(breaker):04X} — no canonical single-line"
                         " rendering exists for a verbatim value"
                     )
+            elif type(value) is float and not math.isfinite(value):
+                detail = "is non-finite — no canonical rendering exists"
             else:
                 detail = "has no canonical rendering"
             diagnostics.append(
@@ -362,6 +375,16 @@ def render_document(
                     " containing canonical-breaking character"
                     f" U+{ord(ref_breaker):04X} — the provenance segment"
                     " has no canonical single-line rendering",
+                )
+            )
+            continue
+        if _ALTERNATE_SUFFIX.search(f" {provenance.source_ref}]"):
+            diagnostics.append(
+                Diagnostic(
+                    DiagnosticCode.RENDER_ERROR,
+                    f"canonical fact {fact.clinical_fact_id!r}"
+                    f" ({fact.field_id!r}) carries a source_ref"
+                    " containing ambiguous terminal document delimiters",
                 )
             )
             continue

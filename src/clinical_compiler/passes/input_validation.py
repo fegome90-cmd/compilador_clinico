@@ -22,7 +22,11 @@ imports ``pipeline`` (D5): its stage contract comes from the
 :mod:`clinical_compiler.pipeline_types` leaf.
 """
 
-from clinical_compiler.adapters.contract import ALLOWED_SOURCE_KINDS, CONTRACT
+from clinical_compiler.adapters.contract import (
+    ALLOWED_SOURCE_KINDS,
+    CONTRACT,
+    raw_value_violation,
+)
 from clinical_compiler.core.diagnostics import Diagnostic, DiagnosticCode
 from clinical_compiler.core.ir import SourceFactIR
 from clinical_compiler.core.types import Provenance
@@ -76,14 +80,7 @@ def _violation(fact: SourceFactIR) -> Diagnostic | None:
             DiagnosticCode.INPUT_CONTRACT_ERROR,
             "source_ref must be a non-empty string",
         )
-    raw_value = fact.raw_value
-    if raw_value is not None and type(raw_value) not in field_contract.raw_value_types:
-        return Diagnostic(
-            DiagnosticCode.TYPE_ERROR,
-            f"raw_value of type {type(raw_value).__name__!r} is not admissible"
-            f" for field {fact.field_id!r}",
-        )
-    return None
+    return raw_value_violation(fact.raw_value, field_contract)
 
 
 def run_input_validation(
