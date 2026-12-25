@@ -1,0 +1,54 @@
+diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.blood
+index 98109410d9803cad24d995b15b762481477387d5..f4fa0cea31021092b75ee0bdf51bd29b0bead979 100644
+--- a/compiler/drive/qv2/artifacts.blood
++++ b/compiler/drive/qv2/artifacts.blood
+@@ -1115,11 +1115,17 @@
+             }
+         }
+         if prefetched.len() == 0 { prefetched = Map.new() }
+-        let .Build { out, dev, emit_ir, emit_header, rt_prefix, .. } = env.cmd else { fail HostRefusal { text: "expected a build request" } }
++        let .Build { out, dev, emit_ir, emit_header, rt_prefix, symbols, .. } = env.cmd else { fail HostRefusal { text: "expected a build request" } }
+         product.warnings = []
+         if native_simulation_warning(link, env.request) is .Some(warning) { product.warnings.push(warning) }
+         // Bankless IR export writes every shard and its bootstrap files without compiling objects.
+         if emit_ir {
++            let locate: compiler.LocateMode = if symbols && blood.emit.build_line_tables_target(triple) { .Lines } else { .Off }
++            let sources = Map.new<blood.link.UnitId, compiler.UnitSource>()
++            if locate is compiler.LocateMode.Lines {
++                let std_source_request = blood.emit.sealed_std_source_request(env.source_request, triple)
++                qv2_collect_unit_sources(link.units.view_of(), sites, env.source_request, std_source_request, .All, mut sources)
++            }
+             prefetched = Map.new()
+             blood.drive_core.advance_span(mut prof, mut phase, .Close)
+             let prog = try { cs.closed_with_link(root.product, link)? } catch {
+@@ -1131,7 +1137,7 @@
+             release_session_for_emit(mut cs, mut link, env.emit_retention)
+             blood.drive_core.advance_span(mut prof, mut phase, .Emit)
+             let report = try {
+-                blood.emit.emit_ir_export(mut disk, library_prog, env.identity.emitter, root.name, triple, out, root.native)?
++                blood.emit.emit_ir_export(mut disk, library_prog, env.identity.emitter, root.name, triple, out, root.native, sources, locate)?
+             } catch {
+                 ef => fail HostRefusal { text: blood.diag.render_fault(blood.emit.emit_fault_to_fault(ef, root.name), .Compact) }
+             }
+diff --git a/compiler/emit/emit_ir.blood b/compiler/emit/emit_ir.blood
+index d8169d642e5884c48795cd49f309b53861dadf28..51442df86d10e73b8ace77da8ba0a11da063b009 100644
+--- a/compiler/emit/emit_ir.blood
++++ b/compiler/emit/emit_ir.blood
+@@ -274,7 +274,7 @@
+ ///
+ /// Bankless by construction: all shards are assembled in memory and nothing is compiled, so a
+ /// receipt hit can never hide a shard from the manifest or hand back an empty `.ll`.
+-pub fn emit_ir_export(mut disk: blood.drive_core.Disk, move prog: blood.query.ClosedBundle, emitter: compiler.UnitEmitterId, entry: str, target: str, out_dir: str, link: NativeLinkSpec) -> EmitIrReport needs { std.os.Libc } fails { EmitFault } {
++pub fn emit_ir_export(mut disk: blood.drive_core.Disk, move prog: blood.query.ClosedBundle, emitter: compiler.UnitEmitterId, entry: str, target: str, out_dir: str, link: NativeLinkSpec, sources: Map<blood.link.UnitId, compiler.UnitSource>, locate: compiler.LocateMode) -> EmitIrReport needs { std.os.Libc } fails { EmitFault } {
+     let _ = emit_ir_prepare_native(mut disk, link)?
+     let cc_path = blood.drive_core.cc_program()
+     let purpose = blood.drive_core.EmitPurpose.Release
+@@ -282,6 +282,8 @@
+     let cfg = EmitConfig { purpose, emitter: emitter.clone(), cc: cc.clone(), cc_path: cc_path.clone(), host_cache: Option<str>.None }
+     let sid = if prog.entry_abi is compiler.EntryAbi.Library { Option<EmittedUnit>.None } else { stage_ids_unit(prog, cfg)? }
+     let (plan, inp, _, _) = emit_build_direct_input(move prog, purpose, cc_path, cc, "", emitter, emit_width(), Option<str>.None)?
++    emit_attach_fn_sources(mut inp, sources)
++    inp.locate = locate
+     let rendered = emit_direct_cold_shards(plan, mut inp, false)?
+     let cflags = std.text.join(cc.flags, " ")
+     let man = "schema: b2.seed.ir.v1\nentry: $entry\ntarget: $target\ncc: ${cc.version}\ncc-path: $cc_path\ncflags: $cflags\n"

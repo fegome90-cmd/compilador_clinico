@@ -1,0 +1,241 @@
+name: Blood source location calibration (experimental)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  calibrate-source-location:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-source-location' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      BASE: a0553bece28b0191b1d07253dc53e33edd8b7f06
+      UPSTREAM: f3fc22cb0beab5bef698feaf274a7d472deb61af
+      UPSTREAM_TREE: 1837bf45c5913f4dbf947c8503bcf0dd1540f6aa
+      BLOOD_JOBS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout exact authorized experiment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify isolated scope and synthetic literal pins
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EXPECTED_BASE" = "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --check "$BASE" HEAD
+          git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD
+          test "$(git diff --no-renames --name-only "$BASE" HEAD | wc -l)" = 11
+          while IFS= read -r path; do
+            case "$path" in
+              .github/workflows/blood-r1-source-location.yml|engines/blood-r1/source-location-probe/*) ;;
+              *) echo "Forbidden change: $path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$BASE" HEAD)
+          PROBE="$GITHUB_WORKSPACE/engines/blood-r1/source-location-probe"
+          ROOT="$RUNNER_TEMP/blood-source-location"
+          mkdir -m 700 "$ROOT" "$ROOT/evidence"
+          printf 'PROBE=%s\nPROBE_ROOT=%s\n' "$PROBE" "$ROOT" >> "$GITHUB_ENV"
+          cd "$PROBE"
+          cat <<'PINS' | sha256sum -c
+          dad6dfb651db780ce5636d40a933f2837b17ef50c5a80c447e4e95ef76e155d7  route-a.patch
+          93bf6c15f2d8c8a5295eb197965185f7cb7249ca3e3b414f285bb12e99e722cf  fixture/main.blood
+          0a88816042bc69bd555ce5492bd54ea3ea5de7b268cb1a6401e88a6f322304c9  fixture/package.blood
+          f3d63e7977b2816e4e81afea0cc8b16d08ef5140e8da696ba56589be4aa77535  fixture/known-answer.json
+          PINS
+          test "$(git hash-object probe.py)" = 343f909ae6ec495257ea73c0685b70279a814e81
+          test "$(git hash-object counter.c)" = 9964816645743b15d4eb1bd39872a369e63b4b30
+          python3 -B -m unittest -v test_diagnose
+      - name: Require preinstalled pinned-major toolchain
+        run: |
+          set -euo pipefail
+          python3 -c 'import sys,tarfile; assert sys.version_info >= (3, 12); assert hasattr(tarfile, "data_filter"); print(sys.version)'
+          CLANG=$(realpath -e "$(command -v clang-18)")
+          "$CLANG" --version
+          "$CLANG" --version | grep -q 'clang version 18\.'
+          LLVM_LIB=""
+          for file in /lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM.so; do
+            if test -f "$file"; then LLVM_LIB=$(realpath -e "$file"); break; fi
+          done
+          test -n "$LLVM_LIB" || { echo "BLOCKED: preinstalled LLVM18 C API absent"; exit 1; }
+          printf 'BLOOD_CC=%s\nLLVM_LIB=%s\n' "$CLANG" "$LLVM_LIB" >> "$GITHUB_ENV"
+      - name: Download and verify exact official compiler archives
+        run: |
+          set -euo pipefail
+          cd "$PROBE_ROOT"
+          curl --fail --silent --show-error --location --retry 1 --connect-timeout 20 --max-time 240 --max-filesize 134322005 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o baseline.tgz
+          curl --fail --silent --show-error --location --retry 1 --connect-timeout 20 --max-time 240 --max-filesize 132112845 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz -o seed.tgz
+          python3 -B "$PROBE/safe_extract.py" baseline.tgz baseline-tools 134322005 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+          python3 -B "$PROBE/safe_extract.py" seed.tgz seed-tools 132112845 f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+          test -x baseline-tools/blood && test -x seed-tools/blood
+          test -s baseline-tools/std-store/sysroot.k2 && test -d baseline-tools/share
+          test "$(sha256sum baseline-tools/blood | cut -d' ' -f1)" = 94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654
+          baseline-tools/blood -V | grep -F '0.0.23'
+          seed-tools/blood -V | grep -F '0.0.22'
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          def digest(path):
+              with Path(path).open("rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+          report = {"baseline_archive": digest("baseline.tgz"), "seed_archive": digest("seed.tgz"),
+                    "baseline_binary": digest("baseline-tools/blood"), "seed_binary": digest("seed-tools/blood")}
+          Path("evidence/toolchain.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+          PY
+      - name: Run original compiler and actual four-case fixture matrix
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          cp -a "$PROBE/fixture" "$ROOT/baseline-fixture"
+          BASE_BIN="$ROOT/baseline-tools/blood"
+          mkdir -m 700 "$ROOT/baseline-home"
+          export HOME="$ROOT/baseline-home"
+          export BLOOD_CACHE_DIR="$ROOT/baseline-cache"
+          export BLOOD_STD_STORE="$ROOT/baseline-tools/std-store"
+          cd "$ROOT/baseline-fixture"
+          "$BASE_BIN" --db "$ROOT/baseline-db" check
+          "$BASE_BIN" --db "$ROOT/baseline-db" test
+          "$BASE_BIN" --db "$ROOT/baseline-db" lint
+          "$BASE_BIN" --db "$ROOT/baseline-db" build -o "$ROOT/baseline-fixture-elf"
+          "$BASE_BIN" --db "$ROOT/baseline-db" build --emit ir -o "$ROOT/baseline-plain"
+          "$BASE_BIN" --db "$ROOT/baseline-db" build --emit ir --symbols -o "$ROOT/baseline-located"
+          python3 -B "$PROBE/diagnose.py" --tag baseline --fixture "$ROOT/baseline-fixture" --plain "$ROOT/baseline-plain" \
+            --located "$ROOT/baseline-located" --binary "$ROOT/baseline-fixture-elf" --llvm "$LLVM_LIB" \
+            --clang "$BLOOD_CC" --work "$ROOT/baseline-report-work" --report "$ROOT/evidence/baseline.json"
+      - name: Get exact public upstream source (no write credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anomalyco/blood
+          ref: f3fc22cb0beab5bef698feaf274a7d472deb61af
+          path: .blood-upstream
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Apply reviewed two-file patch in temporary upstream checkout
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/.blood-upstream"
+          test "$(git rev-parse HEAD)" = "$UPSTREAM"
+          test "$(git rev-parse HEAD^{tree})" = "$UPSTREAM_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object compiler/drive/qv2/artifacts.blood)" = 98109410d9803cad24d995b15b762481477387d5
+          test "$(git hash-object compiler/emit/emit_ir.blood)" = d8169d642e5884c48795cd49f309b53861dadf28
+          test "$(git hash-object tools/stage-bootstrap-ws.sh)" = 654c60ed8d9e5c983fb3f11ff5f8e24ab923e123
+          test "$(git hash-object tools/bootstrap-members.txt)" = 05d89ec52a58b4f6c3fdfbed6cb7e2ed11bad77d
+          test "$(git hash-object .github/release/seed.json)" = 0ad6eb86bffdfa91b9d5a93f454648ca183c78c2
+          git apply --check "$PROBE/route-a.patch"
+          git apply "$PROBE/route-a.patch"
+          git diff --check
+          test "$(git diff --name-only | wc -l)" = 2
+          test "$(git hash-object compiler/drive/qv2/artifacts.blood)" = f4fa0cea31021092b75ee0bdf51bd29b0bead979
+          test "$(git hash-object compiler/emit/emit_ir.blood)" = 51442df86d10e73b8ace77da8ba0a11da063b009
+          test ! -e "$PROBE_ROOT/bootstrap-source"
+          sh tools/stage-bootstrap-ws.sh "$PROBE_ROOT/bootstrap-source" "$PWD"
+          test "$(git hash-object "$PROBE_ROOT/bootstrap-source/compiler/drive/qv2/artifacts.blood")" = f4fa0cea31021092b75ee0bdf51bd29b0bead979
+          test "$(git hash-object "$PROBE_ROOT/bootstrap-source/compiler/emit/emit_ir.blood")" = 51442df86d10e73b8ace77da8ba0a11da063b009
+      - name: Rebuild disposable patched compiler with pinned v0.0.22 seed
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          cd "$ROOT/bootstrap-source"
+          SEED="$ROOT/seed-tools/blood"
+          mkdir -m 700 "$ROOT/patched-tools"
+          cp -a "$ROOT/baseline-tools/share" "$ROOT/patched-tools/share"
+          mkdir -m 700 "$ROOT/seed-home" "$ROOT/patched-stdlib-home"
+          export HOME="$ROOT/seed-home"
+          export BLOOD_CACHE_DIR="$ROOT/seed-cache"
+          export BLOOD_STD_STORE=0
+          export BLOOD_OBJ_CACHE=0
+          export BLOOD_CALLS=off
+          "$SEED" --db "$ROOT/seed-db" check compiler/drive/qv2/artifacts.blood
+          "$SEED" --db "$ROOT/seed-db" check compiler/emit/emit_ir.blood
+          "$SEED" --db "$ROOT/seed-db" lint compiler/drive/qv2/artifacts.blood
+          "$SEED" --db "$ROOT/seed-db" lint compiler/emit/emit_ir.blood
+          /usr/bin/time -v "$SEED" --db "$ROOT/seed-db" build --dev blood.drive.main -o "$ROOT/patched-tools/blood"
+          test -x "$ROOT/patched-tools/blood"
+          "$ROOT/patched-tools/blood" -V | grep -F '0.0.23'
+          export HOME="$ROOT/patched-stdlib-home"
+          export BLOOD_CACHE_DIR="$ROOT/patched-stdlib-cache"
+          "$ROOT/patched-tools/blood" --db "$ROOT/patched-stdlib-db" build --std-store "$ROOT/patched-tools/std-store"
+          test -s "$ROOT/patched-tools/std-store/sysroot.k2"
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path(os.environ["PROBE_ROOT"])
+          with (root / "patched-tools/blood").open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          doc = {"upstream_commit": os.environ["UPSTREAM"], "upstream_tree": os.environ["UPSTREAM_TREE"],
+                 "route_a_patch_sha256": "dad6dfb651db780ce5636d40a933f2837b17ef50c5a80c447e4e95ef76e155d7",
+                 "private_test_only_compiler_sha256": digest}
+          (root / "evidence/patched-compiler.json").write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n")
+          PY
+      - name: Repeat actual fixture and compare located versus unlocated export
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          cp -a "$PROBE/fixture" "$ROOT/patched-fixture"
+          BIN="$ROOT/patched-tools/blood"
+          mkdir -m 700 "$ROOT/patched-fixture-home"
+          export HOME="$ROOT/patched-fixture-home"
+          export BLOOD_CACHE_DIR="$ROOT/patched-fixture-cache"
+          export BLOOD_STD_STORE="$ROOT/patched-tools/std-store"
+          cd "$ROOT/patched-fixture"
+          "$BIN" --db "$ROOT/patched-fixture-db" check
+          "$BIN" --db "$ROOT/patched-fixture-db" test
+          "$BIN" --db "$ROOT/patched-fixture-db" lint
+          "$BIN" --db "$ROOT/patched-fixture-db" build -o "$ROOT/patched-fixture-elf"
+          "$BIN" --db "$ROOT/patched-fixture-db" build --emit ir -o "$ROOT/patched-plain"
+          "$BIN" --db "$ROOT/patched-fixture-db" build --emit ir --symbols -o "$ROOT/patched-located"
+          python3 -B "$PROBE/diagnose.py" --tag patched --fixture "$ROOT/patched-fixture" --plain "$ROOT/patched-plain" \
+            --located "$ROOT/patched-located" --binary "$ROOT/patched-fixture-elf" --llvm "$LLVM_LIB" \
+            --clang "$BLOOD_CC" --work "$ROOT/patched-report-work" --report "$ROOT/evidence/patched.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["PROBE_ROOT"]) / "evidence"
+          a, b = [json.loads((root / f"{tag}.json").read_text()) for tag in ("baseline", "patched")]
+          gate = "BLOCKED_UNVERIFIED_SOURCE_MAPPING"
+          assert all(r["source_coverage_gate"] == gate for r in (a, b))
+          assert a["normal_fixture"]["cases"] == b["normal_fixture"]["cases"]
+          assert not a["plain"]["source_observed"] and not b["plain"]["source_observed"]
+          assert not a["plain"]["edges"] and not b["plain"]["edges"]
+          summary = {"status": "DIAGNOSTIC_ONLY_STOP_A", "source_coverage_gate": gate,
+                     "actual_behavior_identical": True, "literal_expected_outcome_counts_not_measured_coverage": [3, 1, 4],
+                     "baseline_located_edges": len(a["located"]["edges"]), "patched_located_edges": len(b["located"]["edges"]),
+                     "baseline_location_candidate": a["candidate_location_map"] is not None,
+                     "patched_location_candidate": b["candidate_location_map"] is not None}
+          (root / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print(json.dumps(summary))
+          PY
+      - name: Confirm no clinical or required-gate modifications
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo "This job is diagnostic only. Source coverage gate remains BLOCKED."
+      - name: Retain only bounded synthetic JSON reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-source-location-calibration
+          path: |
+            ${{ runner.temp }}/blood-source-location/evidence/toolchain.json
+            ${{ runner.temp }}/blood-source-location/evidence/patched-compiler.json
+            ${{ runner.temp }}/blood-source-location/evidence/baseline.json
+            ${{ runner.temp }}/blood-source-location/evidence/patched.json
+            ${{ runner.temp }}/blood-source-location/evidence/summary.json
+          if-no-files-found: warn
+          retention-days: 14
