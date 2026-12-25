@@ -1,0 +1,20 @@
+namespace policy_probe
+
+// Test-only transport. Frame successful terms by byte length, including NUL and LF.
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let path: Option<str> = if args.is_empty() { .None } else { .Some(args[0].clone()) }
+    let result = try { policy_seed.resolve(path)? } catch {
+        e => {
+            std.sys.Stdio.write_err_bytes("UNRESOLVED_POLICY: ${e.detail}\n")?
+            std.sys.Process.exit(2)
+            return
+        }
+    }
+    match result {
+        .ApprovedEmptyByDeferral(reference) => std.sys.Stdio.write_out(reference)?,
+        .Populated(terms) => {
+            for term in terms { std.sys.Stdio.write_out("${term.len()}:$term")? }
+        },
+    }
+}

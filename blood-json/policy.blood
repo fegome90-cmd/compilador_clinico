@@ -1,0 +1,165 @@
+namespace policy_seed
+
+pub enum Resolution {
+    Populated(Vec<str>),
+    ApprovedEmptyByDeferral(str),
+}
+
+@derive(Copy) pub enum Fault {
+    MissingFile, UnreadableFile, MalformedJson, WrongShape,
+    NonStringTerm, EmptyTerm, EmptyTerms, UnrepresentableTerm, DecoderLimit
+}
+
+pub struct Unresolved {
+    pub fault: Fault,
+    pub detail: str,
+}
+
+priv fn problem(fault: Fault, detail: str) -> Unresolved {
+    Unresolved { fault, detail: detail.clone() }
+}
+
+priv fn kind(value: record_json.Value) -> str {
+    match value {
+        .Null => "NoneType",
+        .Array(_) => "list",
+        .Object(_) => "dict",
+        .Integer(_) => "int",
+        .Decimal(_) => "float",
+        .Boolean(_) => "bool",
+        .Text(_) => "str",
+    }
+}
+
+priv fn syntax(prefix: str, text: str, at: u64, reason: str) -> Unresolved {
+    let line = 1u64
+    let column = 1u64
+    for (offset, c) in text.char_indices() {
+        if offset >= at { break }
+        if c == 10 { line += 1; column = 1 } else { column += 1 }
+    }
+    problem(.MalformedJson, "$prefix is not valid JSON: $reason at line $line column $column")
+}
+
+priv fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
+    if text.starts_with("﻿") {
+        fail syntax(prefix, text, 0, "Unexpected UTF-8 BOM (decode using utf-8-sig)")
+    }
+    let root = try { record_json.decode_detailed(text)? } catch {
+        record_json.DecodeError.Syntax { at, reason } => fail syntax(prefix, text, at, reason),
+        _ => fail problem(.DecoderLimit, "$prefix exceeds JSON decoder limits")
+    }
+    let bad = "$prefix must be exactly {'terms': [...]} — a JSON object with the single key 'terms'"
+    let .Object(fields) = root else { fail problem(.WrongShape, bad) }
+    if fields.len() != 1 { fail problem(.WrongShape, bad) }
+    // record_json stores keys as quoted UTF-16 escapes.
+    let .Some(value) = fields.lookup(r#""\u0074\u0065\u0072\u006d\u0073""#) else {
+        fail problem(.WrongShape, bad)
+    }
+    let .Array(items) = value else {
+        fail problem(.WrongShape, "$prefix 'terms' must be a list of strings")
+    }
+    if items.is_empty() {
+        fail problem(.EmptyTerms, "$prefix carries no terms — the empty veto set is only ever an APPROVED-BY-DEFERRAL state citing the durable owner decision (D7); a zero-term seed embodies no recorded owner decision")
+    }
+    let terms = std.Set.new<str>()
+    for index in 0..items.len() {
+        let entry = "$prefix term entry $index is"
+        let .Text(raw) = items[index] else {
+            let name = kind(items[index])
+            fail problem(.NonStringTerm, "$entry '$name', not a string")
+        }
+        let term = ""
+        let i = 1u64
+        while i + 1 < raw.len() {
+            let .Some(e) = std.json.decode_escape_at(raw, i, .Reject) else {
+                fail problem(.UnrepresentableTerm, "$entry not representable as UTF-8")
+            }
+            std.text.push_char(mut term, std.text.Char(e.cp))
+            i = e.next
+        }
+        if term.is_empty() {
+            fail problem(.EmptyTerm, "$entry the empty string — a vacuous veto match")
+        }
+        terms.insert(term)
+    }
+    let unique = terms.items()
+    unique.sort()
+    .Populated(unique)
+}
+
+priv fn label(path: str) -> str {
+    let quote = if path.contains("'") && !path.contains("\"") { "\"" } else { "'" }
+    let out = quote.clone()
+    for c in path.chars() {
+        if c == 9 { out.push("\\t") }
+        else if c == 10 { out.push("\\n") }
+        else if c == 13 { out.push("\\r") }
+        else if c < 32 || (c >= 127 && c <= 160) {
+            out.push("\\x")
+            std.text.push_hex_u64(mut out, c.to_u64(), 2)
+        } else {
+            if c == 92 || c == quote.byte(0).to_u32() { out.push("\\") }
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push(quote)
+    out
+}
+
+priv fn seed_path(path: str) -> str {
+    let parts = Vec.new<str>()
+    for part in path.split("/") {
+        if part != "" && part != "." { parts.push(part.clone()) }
+    }
+    let root = if path.starts_with("//") && !path.starts_with("///") { "//" }
+        else if path.starts_with("/") { "/" } else { "" }
+    if root == "" && parts.is_empty() { return "." }
+    let tail = std.text.join(parts, "/")
+    "$root$tail"
+}
+
+pub fn resolve(seed: Option<str>) -> Resolution needs { std.sys.Fs } fails { Unresolved } {
+    let .Some(input) = seed else {
+        return .ApprovedEmptyByDeferral("APPROVAL-PHASE1.md — POLICY_SEED_DECISION = DEFERRED_BY_OWNER")
+    }
+    let path = seed_path(input)
+    let prefix = "policy seed ${label(path)}"
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail problem(.UnreadableFile, "$prefix unreadable: UnicodeDecodeError — UTF-8 text expected"),
+        std.sys.IoError { kind, .. } => {
+            let name = match kind {
+                .NotFound => fail problem(.MissingFile, "$prefix not found — no seed and no durable owner decision present"),
+                .IsDir => "IsADirectoryError",
+                .Denied => "PermissionError",
+                .NotDir => "NotADirectoryError",
+                _ => "OSError",
+            }
+            fail problem(.UnreadableFile, "$prefix unreadable: $name — UTF-8 text expected")
+        }
+    }
+    validate(text.replace("\r\n", "\n").replace("\r", "\n"), prefix)?
+}
+
+test "a supplied empty seed is not a deferral" {
+    try {
+        validate(r#"{"terms":[]}"#, "seed")?
+        assert false
+    } catch { e => assert e.fault is .EmptyTerms }
+}
+
+test "unpaired surrogates cannot turn into replacement characters" {
+    try {
+        validate(r#"{"terms":["�","\ud800"]}"#, "seed")?
+        assert false
+    } catch { e => assert e.fault is .UnrepresentableTerm }
+}
+
+test "decoder limits block policy resolution" {
+    let digits = ""
+    for _ in 0..4301 { digits.push("9") }
+    try {
+        validate(digits, "seed")?
+        assert false
+    } catch { e => assert e.fault is .DecoderLimit }
+}
