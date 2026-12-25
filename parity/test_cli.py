@@ -43,7 +43,9 @@ class ClinicalParity(unittest.TestCase):
                 else:
                     self.assertTrue(document)
 
-                result = subprocess.run(command, capture_output=True, timeout=10)
+                result = subprocess.run(
+                    command, capture_output=True, timeout=10, check=False
+                )
                 self.assertEqual(result.returncode, case["exit"], result.stderr)
                 self.assertEqual(result.stdout, document)
                 self.assertEqual(result.stderr, diagnostics)
@@ -55,7 +57,10 @@ class ClinicalParity(unittest.TestCase):
                 previous = b"existing document\n"
                 target.write_bytes(previous)
                 result = subprocess.run(
-                    [*command, "--output", str(target)], capture_output=True, timeout=10
+                    [*command, "--output", str(target)],
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
                 )
                 self.assertEqual(result.returncode, case["exit"], result.stderr)
                 self.assertEqual(result.stdout, b"")
