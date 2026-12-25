@@ -1,0 +1,110 @@
+{
+  "revision": "729134461850a17d240327fb5d8243c9e77f976d",
+  "runtime": "3.11.18 (main, Nov 19 2026, 01:16:57) [GCC 11.4.0]",
+  "encoding": "UTF-8; encode strings without newline conversion",
+  "cases": [
+    {
+      "label": "pc1_unassessed_fc",
+      "input": "{\"fact_id\": \"pc1-ta-1\", \"field_id\": \"TA\", \"raw_value\": \"120/80\", \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}\n",
+      "policy_seed": null,
+      "exit": 0,
+      "stdout": "FC: unknown [not_assessed]\nTA: 120/80 [present] [monitor m-9]\n",
+      "stderr": "",
+      "stdout_sha256": "31d58796158fc876dc49434008586788938b0d9b5b46a9368ab37aac7ccddb99"
+    },
+    {
+      "label": "pc2_assessed_absence_ta",
+      "input": "{\"fact_id\": \"pc2-fc-1\", \"field_id\": \"FC\", \"raw_value\": 72, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}\n{\"fact_id\": \"pc2-ta-1\", \"field_id\": \"TA\", \"raw_value\": null, \"provenance\": {\"source_kind\": \"clinical_note\", \"source_ref\": \"n-1\"}}\n",
+      "policy_seed": null,
+      "exit": 0,
+      "stdout": "FC: 72 [present] [monitor m-9]\nTA: missing [missing] [clinical_note n-1]\n",
+      "stderr": "",
+      "stdout_sha256": "6387f1afe79e6c20ec6f828e323ff45ea9c46207cea7f0e7327b4ca604dad909"
+    },
+    {
+      "label": "standard_mixed",
+      "input": "{\"fact_id\": \"std-fc-1\", \"field_id\": \"FC\", \"raw_value\": 80.5, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-3\"}}\n{\"fact_id\": \"std-ta-1\", \"field_id\": \"TA\", \"raw_value\": \"120/80\", \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}\n",
+      "policy_seed": null,
+      "exit": 0,
+      "stdout": "FC: 80.5 [present] [monitor m-3]\nTA: 120/80 [present] [monitor m-9]\n",
+      "stderr": "",
+      "stdout_sha256": "e7b5b03fa6d9f150c081684846fb481b7dfda02ebdd24992a7fba164c88b8abc"
+    },
+    {
+      "label": "FC-01 missing required key",
+      "input": "{\"fact_id\": \"raw-1\", \"raw_value\": 72}",
+      "policy_seed": null,
+      "exit": 3,
+      "stdout": "",
+      "stderr": "INPUT_CONTRACT_ERROR: missing required key 'field_id'\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "FC-05 bool raw_value for numeric FC",
+      "input": "{\"fact_id\": \"raw-1\", \"field_id\": \"FC\", \"raw_value\": true, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}",
+      "policy_seed": null,
+      "exit": 4,
+      "stdout": "",
+      "stderr": "TYPE_ERROR: raw_value of type 'bool' is not admissible for field 'FC'\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "FC-06 conflicting equal-authority FC readings",
+      "input": "{\"fact_id\": \"fc-a\", \"field_id\": \"FC\", \"raw_value\": 72, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}\n{\"fact_id\": \"fc-b\", \"field_id\": \"FC\", \"raw_value\": 80, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}",
+      "policy_seed": null,
+      "exit": 5,
+      "stdout": "",
+      "stderr": "SEMANTIC_AMBIGUITY_BLOCK: field_id 'FC' carries 2 conflicting equal-authority interpretations (fc-a, fc-b) with no disambiguator — R1 never picks\nSEMANTIC_AMBIGUITY_BLOCK: field_id 'FC' carries 2 conflicting equal-authority interpretations (fc-a, fc-b) with no disambiguator — R1 never picks\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "FC-07 vetoed term under the owner seed",
+      "input": "{\"fact_id\": \"ta-vetoed\", \"field_id\": \"TA\", \"raw_value\": \"TA: test-veto-term-alpha de noche\", \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}",
+      "policy_seed": "{\"terms\": [\"test-veto-term-alpha\", \"test-veto-term-beta\"]}\n",
+      "exit": 6,
+      "stdout": "",
+      "stderr": "POLICY_VIOLATION: canonical fact 'TA:6ac8ff17dc3c90453832ee1cbbf02bdcf2d9e14e69edf6256f8f72fc5b4b5020' carries vetoed term 'test-veto-term-alpha' — never auto-confirmed regardless of certainty\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "FC-09 empty feed — selection fails closed",
+      "input": "",
+      "policy_seed": null,
+      "exit": 8,
+      "stdout": "",
+      "stderr": "DOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "P1-1 empty fact_id maps to the input family (never exit 70)",
+      "input": "{\"fact_id\": \"\", \"field_id\": \"FC\", \"raw_value\": 72, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}",
+      "policy_seed": null,
+      "exit": 3,
+      "stdout": "",
+      "stderr": "INPUT_CONTRACT_ERROR: fact_id must be a non-empty string\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "P1-1 empty source_ref maps to the input family (never exit 70)",
+      "input": "{\"fact_id\": \"raw-1\", \"field_id\": \"FC\", \"raw_value\": 72, \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"\"}}",
+      "policy_seed": null,
+      "exit": 3,
+      "stdout": "",
+      "stderr": "INPUT_CONTRACT_ERROR: source_ref must be a non-empty string\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' — cannot assemble a document\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "P0-1 multiline value → RENDER_ERROR (no injected second line)",
+      "input": "{\"fact_id\": \"ta-multi\", \"field_id\": \"TA\", \"raw_value\": \"72 [present]\\nFC: 200\", \"provenance\": {\"source_kind\": \"monitor\", \"source_ref\": \"m-9\"}}",
+      "policy_seed": null,
+      "exit": 9,
+      "stdout": "",
+      "stderr": "RENDER_ERROR: canonical fact 'TA:7eee688ce4bbf95d5e2db1f78d54f99e910990f20fca672f93d6706a2e8afba3' ('TA') carries a value of type 'str' that contains a line break — no canonical single-line rendering exists for a verbatim value (P0-1)\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "internal_only": {
+    "7": "PROVENANCE_ERROR: invalid source references at admissibility + exit mapping",
+    "10": "LINT_FAILURE: conformance tests + injected CLI failure"
+  }
+}
