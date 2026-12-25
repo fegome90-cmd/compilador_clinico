@@ -1,0 +1,5 @@
+Package {
+    name: "document_output"
+    version: "0.1.0"
+    entry: "document_output.main"
+}
