@@ -9,6 +9,7 @@ import json
 import shutil
 import struct
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,7 +43,7 @@ def encode(fact: SourceFactIR) -> str:
     if x is None:
         raw = ".Null"
     elif type(x) is int:
-        raw = f".Integer({x})"
+        raw = f'.Integer(std.bigint.BigInt.parse("{x}")?)'
     elif type(x) is float:
         raw = f".Decimal(std.f64.from_bits({bits(x)}u64))"
     elif isinstance(x, str):
@@ -122,16 +123,35 @@ def examples() -> list[tuple[str, tuple[SourceFactIR, ...]]]:
     ]:
         cases.extend((name, p) for p in itertools.permutations(group))
 
+    for n in (2**63, -(2**63) - 1, 10**43):
+        cases.append(("outside-i64", (fact("turno-63", n, ref="cama-ñ-42"),)))
+    for sign in (1, -1):
+        cases.append(("4300-digits", (fact("a", sign * (10**4300 - 1)),)))
+        for magnitude in (2**63, 2**100 + 2**48, int(sys.float_info.max)):
+            integer = sign * magnitude
+            decimal = float(integer)
+            neighbor = integer + sign
+            for left, right in (
+                (integer, integer),
+                (integer, decimal),
+                (decimal, integer),
+                (integer, neighbor),
+                (neighbor, decimal),
+                (decimal, neighbor),
+            ):
+                cases.append(("large-pair", (fact("a", left), fact("b", right))))
+    for value in (-0.0, 5e-324, 0.5):
+        cases.append(("zero-comparison", (fact("a", 0), fact("b", value))))
     return cases
 
 
 class NormalizationParity(unittest.TestCase):
     def test_typed_cases(self) -> None:
         cases = examples()
-        self.assertEqual(len(cases), 111)
+        self.assertEqual(len(cases), 155)
         source = [
             "namespace normalization",
-            "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {",
+            "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {",
         ]
         expected = []
         for i, (name, facts) in enumerate(cases):

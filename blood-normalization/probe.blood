@@ -4,7 +4,7 @@ namespace normalization
 fn token(x: Raw) -> str {
     match x {
         .Null => "null",
-        .Integer(i) => "int:$i",
+        .Integer(i) => "int:${i.to_str_radix(10)}",
         .Decimal(n) => "float:${n.to_bits()}",
         .Text(s) => "str:$s",
     }

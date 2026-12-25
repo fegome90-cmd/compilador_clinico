@@ -1,6 +1,6 @@
 namespace normalization
 
-pub enum Raw { Null, Integer { n: i64 }, Decimal { n: f64 }, Text { t: str } }
+pub enum Raw { Null, Integer { n: std.bigint.BigInt }, Decimal { n: f64 }, Text { t: str } }
 
 pub struct Fact {
     id: str
@@ -11,8 +11,20 @@ pub struct Fact {
     asserted: Option<str>
 }
 
-fn matches_int(i: i64, n: f64) -> bool {
-    n >= -9223372036854775808.0 && n < 9223372036854775808.0 && i.to_f64() == n && n.to_i64() == i
+fn matches_int(i: std.bigint.BigInt, n: f64) -> bool {
+    let bits = n.to_bits()
+    let exponent = (bits >> 52) & 2047
+    if exponent == 2047 { return false }
+    if exponent < 1023 + 52 {
+        let whole = n.to_i64()
+        return whole.to_f64() == n && std.bigint.BigInt.from_i64(whole) == i
+    }
+    // At this scale every finite binary64 is integral. Expand its exact
+    // significand instead of rounding a potentially much larger integer.
+    let hidden = 1u64 << 52
+    let significand = hidden | (bits & (hidden - 1))
+    let magnitude = std.bigint.BigInt.from_u64(significand).shl(exponent - 1023 - 52)
+    if n < 0.0 { magnitude.neg() == i } else { magnitude == i }
 }
 
 fn same(a: Raw, b: Raw) -> bool {
@@ -160,8 +172,18 @@ pub fn normalize(move facts: Vec<Fact>) -> StageResult {
 }
 
 test "numeric corroboration preserves precision" {
-    assert same(.Integer(72), .Decimal(72.0))
-    assert !same(.Integer(9007199254740993), .Decimal(9007199254740992.0))
-    assert !same(.Integer(9223372036854775807), .Decimal(9223372036854775808.0))
+    assert same(.Integer(std.bigint.BigInt.from_i64(72)), .Decimal(72.0))
+    assert !same(.Integer(std.bigint.BigInt.from_i64(9007199254740993)), .Decimal(9007199254740992.0))
+    assert !same(.Integer(std.bigint.BigInt.from_i64(9223372036854775807)), .Decimal(9223372036854775808.0))
     assert !same(.Null, .Text(""))
+}
+
+test "large integer corroboration is exact in either order" {
+    let n = std.bigint.BigInt.one().shl(63)
+    let next = n.add(std.bigint.BigInt.one())
+    assert same(.Integer(n.clone()), .Decimal(9223372036854775808.0))
+    assert same(.Decimal(-9223372036854775808.0), .Integer(n.neg()))
+    assert !same(.Integer(next.clone()), .Decimal(9223372036854775808.0))
+    assert !same(.Decimal(-9223372036854775808.0), .Integer(next.neg()))
+    assert !same(.Integer(n), .Integer(next))
 }
