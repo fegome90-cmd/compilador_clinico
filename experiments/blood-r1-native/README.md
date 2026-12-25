@@ -11,7 +11,9 @@ The candidate joins the native pilots into one Blood 0.0.23 package. It consumes
 - Upstream Blood 0.0.23: the official Linux x86_64 archive is verified by SHA-256 in the experimental CI workflow.
 - `source-manifest.json` binds the exact candidate source and two test harnesses.
 - `differential_current.py` compares real exit codes, stdout, stderr and file effects for 94 synthetic cases on both Python versions; it requires an actual native ELF as candidate.
-- `publication_trace.py` exercises native publication and failure injection using synthetic fixtures only. It is not an exact parity assertion for dynamic OS error messages.
+- `portable-contract-proposal.md` and `portable-goldens.json` specify the owner-selected experimental portable contract and independent literal expected bytes. They do not modify the authoritative OpenSpec record.
+- `portable_parity.py` retains all historical strict comparisons and requires 83 unadjudicated historical cases unchanged, 11 adjudicated literal goldens and 21 portable extensions.
+- `publication_trace.py` exercises 14 existing native publication/fault scenarios plus six additional portable input/seed rejection scenarios; no real data.
 
 The prior component pilots are source references, not claims of complete migration or runtime approval. The existing source oracle and clinical contract are not modified by this experiment.
 
@@ -19,4 +21,4 @@ The prior component pilots are source references, not claims of complete migrati
 
 Run Blood test, check, lint and build; compare both Python 3.11 and 3.12 on the pinned references; run publication fault tests on Linux. The dedicated workflow runs only for the same-repository experimental PR branch, has read-only permissions, and stores synthetic evidence.
 
-All native results are pending the first actual build. Known open issues include interpreter-specific Unicode repr, decoder recursion and argparse differences, and mapped operating-system errors. The experimental candidate requires an explicit seed; the historical Python D7 deferral is **not** presumed authorized for the Blood implementation. The strict harness retains the no-seed case and other differences: it does not select an authoritative interpreter or make a failing case pass by changing the oracle. No change to the existing production implementation, OpenSpec phases, or clinical policy is authorized by this package.
+Prior native revision `138d9b231b5cf69b66e9dd1ca36be6469da830f9` passed check, 18/18 tests, lint, actual ELF build and 14/14 native publication scenarios. Historical comparison matched 85/94 cases on both observed interpreters. The new portable gate first exercises literal expectations on that unchanged candidate (RED before implementation). The owner selected a portable 16-container resource bound, fixed diagnostic representation and explicit seed only; the historical Python deferral is **not** transferred to Blood. Of the 85 previously shared exact cases, two depth-988 cases now deliberately use the approved limit diagnostic, leaving 83 unchanged and 11 explicitly adjudicated historical cases. Production Python and its OpenSpec decisions remain unchanged; this package cannot authorize clinical use or deployment.

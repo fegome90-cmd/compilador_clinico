@@ -1,0 +1,328 @@
+{
+  "format": 1,
+  "status": "EXPERIMENTAL_PROPOSED",
+  "contract": "portable R1 proposal",
+  "historical_adjudicated": {
+    "unicode-version-key": {
+      "category": "unicode14-diagnostic-repr",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: unknown key '\\U00031350'\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    "invalid-mode": {
+      "category": "stable-cli",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "clinical-compiler: error: argument --mode: invalid choice: 'unsupported' (choose from NURSING_RECORD_TELEGRAPHIC)\n"
+      }
+    },
+    "no-seed-historical-deferral": {
+      "category": "explicit-seed",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: explicit --policy-seed PATH with non-empty terms is required\n"
+      }
+    },
+    "feed-depth-988": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    "seed-depth-988": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    "feed-depth-994": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    "seed-depth-994": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    "feed-depth-1000": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    "seed-depth-1000": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    "feed-depth-1005": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    "seed-depth-1005": {
+      "category": "portable-nesting-bound",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    }
+  },
+  "portable_extensions": [
+    {
+      "name": "portable-valid-depth-two",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 0,
+        "stdout": "FC: 72 [present] [monitor synthetic-origin]\nTA: unknown [not_assessed]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "portable-escaped-string-braces",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"TA\",\"raw_value\":\"literal [[[[[[[[[[[[[[[[[[[[ {escaped \\\"quote\\\" and backslash \\\\ }\",\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\": [\"other {{{{{{{{{{{{{{{{{{{{ \\\"escaped\\\" \\\\\"]}",
+      "expected": {
+        "exit": 0,
+        "stdout": "FC: unknown [not_assessed]\nTA: literal [[[[[[[[[[[[[[[[[[[[ {escaped \"quote\" and backslash \\ } [present] [monitor synthetic-origin]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "portable-feed-array-16",
+      "data": "[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: record is not an object\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-feed-array-17",
+      "data": "[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-seed-array-16",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' must be exactly {'terms': [...]} \u2014 a JSON object with the single key 'terms'\n"
+      }
+    },
+    {
+      "name": "portable-seed-array-17",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    {
+      "name": "portable-feed-mixed-16",
+      "data": "{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[0]}]}]}]}]}]}]}]}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: missing required key 'fact_id'\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-feed-mixed-17",
+      "data": "{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":[{\"nested\":0}]}]}]}]}]}]}]}]}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-feed-valid-record-structure-depth-16",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]],\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 4,
+        "stdout": "",
+        "stderr": "TYPE_ERROR: raw_value of type 'list' is not admissible for field 'FC'\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-feed-valid-record-structure-depth-17",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]],\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-seed-terms-depth-16",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]}",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' term entry 0 is 'list', not a string\n"
+      }
+    },
+    {
+      "name": "portable-seed-terms-depth-17",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]}",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    {
+      "name": "portable-feed-truncated-16",
+      "data": "[[[[[[[[[[[[[[[[0\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 is not valid JSON\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-feed-truncated-17",
+      "data": "[[[[[[[[[[[[[[[[[\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 exceeds JSON nesting limit (16 levels)\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-seed-truncated-16",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "[[[[[[[[[[[[[[[[0",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' is not valid JSON: Expecting ',' delimiter at line 1 column 18\n"
+      }
+    },
+    {
+      "name": "portable-seed-truncated-17",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "[[[[[[[[[[[[[[[[[",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    {
+      "name": "portable-feed-malformed-before-depth",
+      "data": "{x:[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 is not valid JSON\nDOCUMENT_SELECTION_ERROR: no admissible canonical facts for document mode 'NURSING_RECORD_TELEGRAPHIC' \u2014 cannot assemble a document\n"
+      }
+    },
+    {
+      "name": "portable-good-siblings",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]\n{\"fact_id\":\"synthetic-ta\",\"field_id\":\"TA\",\"raw_value\":\"120/80\",\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 2 exceeds JSON nesting limit (16 levels)\n"
+      }
+    },
+    {
+      "name": "portable-enumerate-sibling-faults",
+      "data": "{x:0}\n[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]\n{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":true,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n{\"fact_id\":\"synthetic-ta\",\"field_id\":\"TA\",\"raw_value\":\"120/80\",\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[\"synthetic-neutral-veto\"]}",
+      "expected": {
+        "exit": 3,
+        "stdout": "",
+        "stderr": "INPUT_CONTRACT_ERROR: line 1 is not valid JSON\nINPUT_CONTRACT_ERROR: line 2 exceeds JSON nesting limit (16 levels)\nTYPE_ERROR: raw_value of type 'bool' is not admissible for field 'FC'\n"
+      }
+    },
+    {
+      "name": "portable-missing-explicit-seed",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "missing",
+      "seed": null,
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{missing_path}' not found \u2014 no seed and no durable owner decision present\n"
+      }
+    },
+    {
+      "name": "portable-empty-explicit-seed",
+      "data": "{\"fact_id\":\"synthetic-id\",\"field_id\":\"FC\",\"raw_value\":72,\"provenance\":{\"source_kind\":\"monitor\",\"source_ref\":\"synthetic-origin\"}}\n",
+      "seed_kind": "literal",
+      "seed": "{\"terms\":[]}",
+      "expected": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "UNRESOLVED_POLICY: policy seed '{seed_path}' carries no terms \u2014 the empty veto set is only ever an APPROVED-BY-DEFERRAL state citing the durable owner decision (D7); a zero-term seed embodies no recorded owner decision\n"
+      }
+    }
+  ]
+}

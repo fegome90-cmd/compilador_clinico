@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12"]
+        python: ["3.11.16", "3.12.14"]
     env:
       PYTHON_VERSION: "${{ matrix.python }}"
       ORIGINAL_ORACLE: d46de752c3227d4aaa6c6a09c53c9d614f8822a2
@@ -54,7 +54,7 @@ jobs:
           root = Path("experiments/blood-r1-native")
           data = json.loads((root / "source-manifest.json").read_text())
           files = sorted(str(p.relative_to(root)) for p in (root / "native-r1-candidate").glob("*.blood"))
-          files += ["differential_current.py", "publication_trace.py"]
+          files += ["differential_current.py", "publication_trace.py", "portable-contract-proposal.md", "portable-goldens.json", "portable_parity.py"]
           assert set(files) == {item["path"] for item in data["files"]}
           for item in data["files"]:
               b = (root / item["path"]).read_bytes()
@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           uv python install "$PYTHON_VERSION"
           PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
-          "$PYTHON_BIN" -c 'import sys, os; assert ".".join(map(str,sys.version_info[:2])) == os.environ["PYTHON_VERSION"]; print(sys.version)'
+          "$PYTHON_BIN" -c 'import sys, os; assert ".".join(map(str,sys.version_info[:3])) == os.environ["PYTHON_VERSION"]; print(sys.version)'
           CLANG_BIN=$(command -v clang-18)
           "$CLANG_BIN" --version
           printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
@@ -112,19 +112,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/blood-r1-evidence"
           sha256sum "$RUNNER_TEMP/clinical-r1-blood" > "$RUNNER_TEMP/blood-r1-evidence/binary.sha256"
 
-      - name: Native differential gate (strict bytes, exit, files)
+      - name: Native portable gate and historical comparisons (strict bytes, exit, files)
         id: differential
         run: |
           set -euo pipefail
-          "$PYTHON_BIN" -B experiments/blood-r1-native/differential_current.py \
+          "$PYTHON_BIN" -B experiments/blood-r1-native/portable_parity.py \
             --official "$RUNNER_TEMP/oracle-original" \
             --experimental "$RUNNER_TEMP/oracle-hardened" \
             --candidate "$RUNNER_TEMP/clinical-r1-blood" \
-            --compare experimental \
-            --report "$RUNNER_TEMP/blood-r1-evidence/differential.json"
+            --report "$RUNNER_TEMP/blood-r1-evidence/portable.json"
 
       - name: Native publication syscall and injected failure gate
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.python == '3.12' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.python == '3.12.14' }}
         run: |
           set -euo pipefail
           command -v strace

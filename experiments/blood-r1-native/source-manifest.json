@@ -99,9 +99,24 @@
       "sha256": "c59e0a2bb0c5bd3d54e561743df2d28d43b01d3f326eeff05542053cbeebd20d"
     },
     {
-      "bytes": 7264,
+      "bytes": 7816,
       "path": "publication_trace.py",
-      "sha256": "2fc21a573850cfbaacb9e6f32c8c5238f1b1d6c9b8fdf6d694c9bfc1b8ba0c1b"
+      "sha256": "e0c2fe03581f35d366bcdb27ace811d4bb1034005ad2a1b675fb81b3e5da6bf7"
+    },
+    {
+      "bytes": 8108,
+      "path": "portable-contract-proposal.md",
+      "sha256": "9a4beb947806e4814ad94acfac7c5509b8c1946eb4e86681e0de5441bdfbfba9"
+    },
+    {
+      "bytes": 14998,
+      "path": "portable-goldens.json",
+      "sha256": "a67c943bb59ecb1a9496116c6ba5f6e9ac20f7f195fab25353b4f92ee3d6741e"
+    },
+    {
+      "bytes": 10493,
+      "path": "portable_parity.py",
+      "sha256": "e6a056c93b4649219b96ce80cd8895fa21170c4f9270ce0079dea61711865595"
     }
   ],
   "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",

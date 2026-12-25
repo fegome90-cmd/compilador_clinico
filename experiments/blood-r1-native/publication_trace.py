@@ -43,12 +43,13 @@ def assess_trace(trace: str) -> dict[str, object]:
     }
 
 def exercise(binary: Path, *, label: str, initial: str, data: bytes=ROW,
-             seed: bytes=SEED, injection: str|None=None, expected_exit: int=0,
+             seed: bytes|None=SEED, injection: str|None=None, expected_exit: int=0,
              published: bool=True) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="r1-native-synthetic-") as temp:
         root=Path(temp); source=root/"input.jsonl"; policy=root/"seed.json"
         parent=root/"out"; parent.mkdir(); target=parent/"record.txt"
-        source.write_bytes(data); policy.write_bytes(seed)
+        source.write_bytes(data)
+        if seed is not None: policy.write_bytes(seed)
         if initial=="existing":
             target.write_bytes(PRIOR); target.chmod(0o644); os.link(target,root/"old-link")
         before=set(root.rglob("*")); stat_before=target.stat() if target.exists() else None
@@ -57,7 +58,9 @@ def exercise(binary: Path, *, label: str, initial: str, data: bytes=ROW,
             cmd=["strace","-f","-s","512","-o",str(trace),
                  "-e","trace=%file,%process,write,fsync,fdatasync"]
             if injection: cmd.extend(["-e",f"inject={injection}"])
-            cmd.extend([str(binary),"compile",str(source),"--policy-seed",str(policy),"--output",str(target)])
+            cmd.extend([str(binary),"compile",str(source)])
+            if seed is not None: cmd.extend(["--policy-seed",str(policy)])
+            cmd.extend(["--output",str(target)])
             env={"PATH":os.defpath,"HOME":temp,"LANG":"C.UTF-8","LC_ALL":"C.UTF-8"}
             result=subprocess.run(cmd,cwd=root,env=env,capture_output=True,timeout=15,check=False)
             if not trace.is_file(): raise AssertionError("strace did not observe executable")
@@ -106,6 +109,10 @@ def main()->int:
         cases.append(exercise(binary,label="clean",initial=initial))
         cases.append(exercise(binary,label="invalid-record",initial=initial,data=DUP,expected_exit=3,published=False))
         cases.append(exercise(binary,label="invalid-policy",initial=initial,seed=b'{"terms":[]}',expected_exit=2,published=False))
+        overdepth=b"["*17+b"0"+b"]"*17
+        cases.append(exercise(binary,label="portable-feed-depth-17",initial=initial,data=overdepth+b"\n",expected_exit=3,published=False))
+        cases.append(exercise(binary,label="portable-seed-depth-17",initial=initial,seed=overdepth,expected_exit=2,published=False))
+        cases.append(exercise(binary,label="portable-explicit-seed-absent",initial=initial,seed=None,expected_exit=2,published=False))
         for fault in ("write:error=ENOSPC:when=1","fsync:error=EIO:when=1","renameat:error=EIO:when=1"):
             cases.append(exercise(binary,label=fault,initial=initial,injection=fault,expected_exit=70,published=False))
         cases.append(exercise(binary,label="directory-sync-failure",initial=initial,injection="fsync:error=EIO:when=2",expected_exit=70,published=True))
