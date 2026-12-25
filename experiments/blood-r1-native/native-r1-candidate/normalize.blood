@@ -171,6 +171,11 @@ pub fn from_contract(f: contract.Fact) -> Fact fails { std.Malformed, std.Overfl
 }
 
 test "canonical fact identity: Python-generated SHA-256 of codepoint ordered ids" {
-    let ids = [[97u32], [0xd800u32], [0x1f600u32]]
+    let ids = Vec.new<Vec<u32>>()
+    for cp in [97u32, 0xd800u32, 0x1f600u32] {
+        let id = Vec.new<u32>()
+        id.push(cp)
+        ids.push(id)
+    }
     assert clinical_id("FC", ids) == "FC:9d91882d8a69ee1afc0365afc7e780d2113aa2bee59983d27a7733f9a90cdc5d"
 }

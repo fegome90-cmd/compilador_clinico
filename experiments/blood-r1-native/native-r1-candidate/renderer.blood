@@ -23,7 +23,7 @@ priv fn append(mut dest: Vec<u32>, s: Vec<u32>) {
 }
 
 priv fn append_str(mut dest: Vec<u32>, s: str) {
-    for cp in s.chars() { dest.push(cp.to_u32()) }
+    for cp in s.chars() { dest.push(cp) }
 }
 
 priv fn line_break(p: Vec<u32>) -> bool {
