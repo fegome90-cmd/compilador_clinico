@@ -10,8 +10,8 @@
 ## 1. PHASE_1 — infrastructure and boundaries
 
 - [ ] 1.1 After compatible owner decisions, freeze and commit the structured contract before adapter work under separate commit authority. Pin supplemental synthetic comparisons per design, distinct from the already frozen fault corpus.
-- [ ] 1.2 Revalidate #7 independently; add failing differential cases for feed nesting, policy nesting and U+31350 against Python 3.12.
-- [ ] 1.3 Review #14, #18 and #19 for prospective reuse; resolve #14 feedback and verify feed decoding and typed mapping.
+- [ ] 1.2 Revalidate #7 independently; add failing cases for feed and policy nesting on CPython 3.11 and 3.12, and U+31350 on 3.12.
+- [ ] 1.3 Review #14, #18 and #19 for prospective reuse; resolve #14 feedback and verify feed decoding and typed mapping. Require a TYPE_ERROR producer and covering test before PHASE_1 closes.
 
 ## 2. PHASE_2 — semantics and policy
 
@@ -22,7 +22,7 @@
 ## 3. PHASE_3 — deterministic bytes
 
 - [ ] 3.1 Recheck #8 and #9 independently; test then implement typed rendering against #11. Compare committed digests across fresh processes and full semantic state across permutations.
-- [ ] 3.2 Test malformed buffers before integrating independent lint from the reviewed #13 scope.
+- [ ] 3.2 Cover both FC-11 seams: inject invalid entry roles before serialization and corrupt bytes separately for independent lint from the reviewed #13 scope.
 
 ## 4. PHASE_4 — integration and verification
 

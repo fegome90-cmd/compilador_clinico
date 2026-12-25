@@ -56,5 +56,7 @@ copies, a validation receipt and a separate durable owner record verified by
 a reviewer other than the executor. This proposal is none of those records.
 The design lists unresolved corpus independence, baseline and inventory
 mapping, documentation, interface and D7 applicability. Resolve those
-dependencies before activation, without preselecting the PHASE_0 decisions.
+dependencies before activation. For D7 this means only the conditional
+mapping, not a seed choice. Input, seed or deferral, FC-12 applicability
+and continuation belong at PHASE_0 exit. Unresolved divergence blocks PHASE_1.
 No execution, including PHASE_0, follows from publication.

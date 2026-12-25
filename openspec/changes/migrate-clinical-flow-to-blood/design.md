@@ -41,13 +41,18 @@ sequenceDiagram
             C->>A: Decode JSONL
         end
     end
-    A-->>C: Policy and records or failure
-    opt Valid invocation and input
-        C->>P: Validate, normalize, admit, select and render
-        P-->>C: Buffered bytes or diagnostics
-        opt Clean render
-            C->>L: Check complete bytes
-            L-->>C: Verdict
+    A-->>C: Policy, records and handled diagnostics or fatal failure
+    opt Resolved policy and no fatal failure
+        C->>P: Validate, normalize and admit survivors
+        P->>P: Select even from an empty set
+        P-->>C: Selection and accumulated diagnostics
+        opt Selected document and no diagnostics
+            C->>P: Render and check entry roles
+            P-->>C: Buffered bytes or diagnostics
+            opt Clean render
+                C->>L: Check complete bytes
+                L-->>C: Verdict
+            end
         end
     end
     alt Clean lint with no diagnostics
@@ -109,7 +114,11 @@ or substitute implementer-generated cases.
 
 Exercise unreachable faults at internal seams (7, 9, 10), not as invented CLI
 inputs. Record both the archived FC-09 selection premise and the empty-feed
-CLI witness separately. Require a producing stage and failing regression
+CLI witness separately. FC-09 may accompany earlier faults: expect the
+selection diagnostic as well, not necessarily exit 8. FC-11 requires
+both role validation in the renderer before serialization loses that field
+and independent lint of deliberately corrupted bytes in a separate case.
+Require a producing stage and failing regression
 test under mutation for each of eight codes, zero silently accepted unsafe
 facts and at least one failing test per membership or veto mutation.
 No skipped required branch: unresolved applicability goes to the owner.
@@ -133,13 +142,18 @@ binary before activation; if unsatisfied, block for separate remediation.
 R1 describes populated NEVER_AUTO_TERMS; AGENTS.md and adapters/seed.py
 instead keep the core empty and use PolicyResolution.terms. Propose exact
 effective membership, never mutate core. Require explicit reconciliation
-before activation. Python cites a historical deferral when the flag is
+of this conditional mapping before activation, not a seed choice.
+Python cites a historical deferral when the flag is
 absent. Blood may mirror this only with a durable applicable owner deferral.
 With an approved seed and no applicable deferral, require the explicit seed;
 omission is unresolved, not permission for an empty policy. That branch
 diverges from Python: block parity and seek separate adjudication before
 implementation, not a silent change to either contract. Never fall back
-from a faulty explicit seed.
+from a faulty explicit seed. Only at PHASE_0 exit, after the owner's seed
+decision, document FC-12 applicability against that decision. With applicable
+deferral require the clean control; otherwise require explicit disposition
+of its unmet precondition and the omitted-flag discrepancy before PHASE_1.
+Never simulate deferral, silently skip the control or mark it passed.
 
 ## Evidence and decisions
 
@@ -191,7 +205,8 @@ At PHASE_0 exit present separate evidence-based input, seed-format and
 hygiene dossiers. Compare structured feed and free-text telegraphic notes
 symmetrically with costs, risks and evidence for each, no recommendation,
 ranking, default or preselection. Describe seed structure only, no terms.
-For each question in decision-gate.md include reason_for_block, question,
+Include the complete input envelope in both the input dossier and
+decision-gate.md. For every envelope include reason_for_block, question,
 options, option_effects, selection_mode, allowed_answer_domain and
 continuation_after_each_answer. Leave all decision fields blank.
 
