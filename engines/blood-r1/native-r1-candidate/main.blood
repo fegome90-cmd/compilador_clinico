@@ -1,0 +1,163 @@
+namespace clinical_compiler
+
+// Native CLI candidate; errors and help are intended to match the pinned
+// oracle. 3.11/3.12 differ and this file is not yet compiler-verified.
+priv const MODE: str = "NURSING_RECORD_TELEGRAPHIC"
+
+priv struct Arguments {
+    input: str
+    mode: str
+    seed: Option<str>
+    output: Option<str>
+}
+
+priv enum Command { Compile(Arguments), Usage(str), Help(str) }
+
+priv const HELP_TOP: str = "usage: clinical-compiler [-h] {compile} ...\n\nDeterministic clinical-record compiler (R1).\n\npositional arguments:\n  {compile}\n    compile   Compile INPUT into the R1 document mode.\n\noptions:\n  -h, --help  show this help message and exit\n"
+
+priv const HELP_COMPILE: str = "usage: clinical-compiler compile [-h] [--mode {NURSING_RECORD_TELEGRAPHIC}]\n                                 --policy-seed PATH [--output PATH]\n                                 INPUT\n\npositional arguments:\n  INPUT                 Path to the input artifact satisfying the frozen\n                        contract.\n\noptions:\n  -h, --help            show this help message and exit\n  --mode {NURSING_RECORD_TELEGRAPHIC}\n                        Document mode (default and only R1 mode).\n  --policy-seed PATH    Required seed JSON {'terms': [...]} from the policy\n                        decision owner, with at least one non-empty string.\n                        Structural validation only; no clinical approval.\n  --output PATH         Document destination (default stdout; written\n                        atomically).\n"
+
+priv fn repr(s: str) -> str { lossless_text.repr(lossless_text.from_utf8(s)) }
+
+priv fn option(name: str) -> Option<str> {
+    if !name.starts_with("--") || name.len() < 3 { return .None }
+    for known in ["--mode", "--policy-seed", "--output", "--help"] {
+        if known.starts_with(name) { return .Some(known.clone()) }
+    }
+    .None
+}
+
+priv fn arguments(values: Vec<str>) -> Command {
+    let cursor = 0u64
+    if values.is_empty() { return .Usage("the following arguments are required: command") }
+    if values[0] == "-h" || values[0] == "--help" { return .Help(HELP_TOP) }
+    if values[0] != "compile" {
+        return .Usage(if values[0].starts_with("-") {
+            "the following arguments are required: command"
+        } else { "argument command: invalid choice: ${repr(values[0])} (choose from compile)" })
+    }
+    cursor += 1
+    let input: Option<str> = .None
+    let seed: Option<str> = .None
+    let output: Option<str> = .None
+    let mode = MODE
+    let extras = Vec.new<str>()
+    let positional = false
+    while cursor < values.len() {
+        let value = values[cursor]
+        cursor += 1
+        if !positional && value == "--" { positional = true; continue }
+        if !positional && (value == "-h" || value == "--help") { return .Help(HELP_COMPILE) }
+        if !positional && value.starts_with("--") {
+            let split = value.find("=") ?? value.len()
+            let .Some(flag) = option(value[..split]) else { extras.push(value.clone()); continue }
+            if flag == "--help" { return .Help(HELP_COMPILE) }
+            let arg = if split < value.len() {
+                value[split+1..].clone()
+            } else {
+                if cursor == values.len() || values[cursor].starts_with("--") {
+                    return .Usage("argument $flag: expected one argument")
+                }
+                let parameter = values[cursor].clone()
+                cursor += 1
+                parameter
+            }
+            if flag == "--mode" {
+                if arg != MODE { return .Usage("argument --mode: invalid choice: ${repr(arg)} (choose from $MODE)") }
+                mode = arg
+            } else if flag == "--policy-seed" {
+                seed = .Some(arg)
+            } else {
+                output = .Some(arg)
+            }
+            continue
+        }
+        if !positional && value.starts_with("-") && value != "-" {
+            extras.push(value.clone()); continue
+        }
+        if input is .Some { extras.push(value.clone()) }
+        else { input = .Some(value.clone()) }
+    }
+    let .Some(path) = input else { return .Usage("the following arguments are required: INPUT") }
+    if !extras.is_empty() { return .Usage("unrecognized arguments: ${std.text.join(extras," ")}") }
+    .Compile(Arguments { input: path, mode, seed, output })
+}
+
+priv fn emit_error(message: str, status: u8) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes("$message\n")?
+    status
+}
+
+priv fn input_io(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "FileNotFoundError",
+        .IsDir => "IsADirectoryError",
+        .Denied => "PermissionError",
+        .NotDir => "NotADirectoryError",
+        _ => "OSError",
+    }
+}
+
+priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = match command {
+        .Help(text) => { std.sys.Stdio.write_out(text)?; return 0 },
+        .Usage(reason) => return emit_error("clinical-compiler: error: $reason", 2)?,
+        .Compile(args) => args,
+    }
+    let path = policy_seed.normalized_path(args.input)
+    let data = try { std.sys.Fs.read(path)? } catch {
+        e => return emit_error("clinical-compiler: error: cannot read input ${repr(path)}: ${input_io(e.kind)}", 2)?
+    }
+    let resolved = try { policy_seed.resolve(args.seed)? } catch {
+        e => {
+            if e.fault is .DecoderLimit {
+                return emit_error("clinical-compiler: internal error: ${e.detail}",70)?
+            }
+            return emit_error("UNRESOLVED_POLICY: ${e.detail}",2)?
+        }
+    }
+    // Only the validating policy adapter can construct Resolution.
+    let result = pipeline.compile(data, args.mode, resolved)
+    match result.outcome {
+        .Internal(reason) => emit_error("clinical-compiler: internal error: $reason",70)?,
+        .Blocked(errors) => {
+            for e in errors {
+                let suffix = match e.path { .None => "", .Some(p) => " ($p)" }
+                std.sys.Stdio.write_err_bytes("${e.code}: ${e.message}$suffix\n")?
+            }
+            pipeline.exit_code(errors)
+        },
+        .Compiled(document) => {
+            if args.output is .Some(destination) {
+                let target = policy_seed.normalized_path(destination)
+                // No publication or stdout before clean input, policy,
+                // rendering and lint gates. Preserve the AtomicCommitError
+                // distinction at the rename boundary, not a retry.
+                try { document_output.publish(target,document)? } catch {
+                    std.sys.IoError { kind, .. } =>
+                        return emit_error("clinical-compiler: internal error: ${input_io(kind)}: output staging failed",70)?,
+                    e => {
+                        let stage = if std.sys.AtomicCommitError.is_published(e) { "directory sync failed after publication" }
+                                    else { "commit failed before publication" }
+                        return emit_error("clinical-compiler: internal error: OSError: $stage",70)?
+                    },
+                }
+            } else {
+                std.sys.Stdio.write_out(document)?
+            }
+            0
+        },
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let status = run(arguments(std.os.args()))?
+    std.sys.Process.exit(status)
+}
+
+test "CLI does not infer owner policy or unsupported modes" {
+    let .Compile(args) = arguments(["compile","x","--policy-seed","seed","--output=out"]) else { assert false; return }
+    assert args.input == "x" && args.mode == MODE
+    let .Usage(message) = arguments(["compile","x","--mode","bad"]) else { assert false; return }
+    assert message.contains("invalid choice")
+}

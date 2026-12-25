@@ -1,0 +1,35 @@
+namespace feed
+
+pub struct Line {
+    pub number: u64,
+    pub text: str,
+}
+
+// Python str.splitlines() includes the three ASCII record separators.
+priv fn line_break(c: u32) -> bool {
+    (9 < c && c <= 13) || (28 <= c && c <= 30) ||
+        c == 133 || c == 0x2028 || c == 0x2029
+}
+
+pub fn read_lines(data: [u8]) -> Vec<Line> fails { std.Malformed } {
+    let text = std.text.from_utf8_slice(data)?
+    let lines = Vec.new<Line>()
+    let start: u64 = 0
+    let number: u64 = 1
+    let blank = true
+    for (at, c) in text.char_indices() {
+        if at < start { continue } // LF already consumed with CR
+        if !line_break(c) {
+            // Python strip() also treats ASCII unit separator as whitespace.
+            if c != 31 && !std.text.is_whitespace(c) { blank = false }
+            continue
+        }
+        if !blank { lines.push(Line { number, text: text[start..at].clone() }) }
+        start = at + std.bytes.utf8_step(data, at)?
+        if c == 13 && start < data.len() && data[start] == 10 { start += 1 }
+        number += 1
+        blank = true
+    }
+    if !blank { lines.push(Line { number, text: text[start..].clone() }) }
+    lines
+}
