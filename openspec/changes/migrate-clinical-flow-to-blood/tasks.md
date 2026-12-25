@@ -21,11 +21,13 @@
 
 ## 3. PHASE_3 — deterministic bytes
 
-- [ ] 3.1 Recheck #8 and #9 independently; test then implement typed rendering against #11. Compare committed digests across fresh processes and full semantic state across permutations.
+- [ ] 3.1 Recheck #8 and #9 independently; test then implement typed rendering against #11. Compare committed digests across fresh processes.
 - [ ] 3.2 Cover both FC-11 seams: inject invalid entry roles before serialization and corrupt bytes separately for independent lint from the reviewed #13 scope.
+- [ ] 3.3 Permute validated sets before normalization, including equal-authority conflicts. Compare pre-admissibility evidence, surviving facts, diagnostics and output or rejection per design.
 
 ## 4. PHASE_4 — integration and verification
 
 - [ ] 4.1 Test then connect native CLI, pipeline and atomic publication against #22; trace pre-publication rejection separately from I/O faults before and after replacement.
 - [ ] 4.2 Replay CLI cases with and without output path; inject internal faults including 7, 9 and 10; verify isolation, all corpus mappings, producer/test coverage and zero unsafe acceptances.
-- [ ] 4.3 Report mismatches, unknowns, skipped cases, open review findings and quality gates by revision. Stop before promotion.
+- [ ] 4.3 Inventory zero-byte files in all four Python trees at the final gate and trace every exception to its design decision.
+- [ ] 4.4 Report mismatches, unknowns, skipped cases, open review findings and quality gates by revision. Stop before promotion.

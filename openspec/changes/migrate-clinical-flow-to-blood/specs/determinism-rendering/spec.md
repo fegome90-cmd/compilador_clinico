@@ -6,9 +6,15 @@ Blood SHALL sort by codepoint (field_id, clinical_fact_id), preserve numeric gly
 
 #### Scenario: Equivalent facts
 
-- GIVEN permutations of the same admissible fact set including integer and binary64 values
-- WHEN each document is compared without normalization
+- GIVEN permutations of equivalent validated fact sets including integer and binary64 values
+- WHEN each ordering is normalized and compiled and outputs are compared byte for byte
 - THEN canonical facts, provenance, source references, conflict messages, diagnostics and rendered bytes are invariant and match Python
+
+#### Scenario: Validated conflicts before admissibility
+
+- GIVEN permutations of the same validated set with conflicting equal-authority readings
+- WHEN normalization quarantines those facts before admissibility
+- THEN SEMANTIC_AMBIGUITY_BLOCK, conflict text, provenance, references, surviving canonical facts and all accumulated diagnostics MUST match across permutations and Python, with no document in any run
 
 #### Scenario: Fresh process stability
 

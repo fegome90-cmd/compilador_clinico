@@ -19,6 +19,22 @@ the candidate, zero failed or skipped required cases, zero mismatched
 observations, zero unresolved review findings and zero unknowns. If native
 measurement is unavailable, block rather than substituting Python metrics.
 
+Two inherited obligations are distinct from those measurements:
+
+- At the final gate enumerate every file recursively under the Python
+  src/clinical_compiler/{passes,linter,renderers,adapters} trees. Record the
+  revision, paths, byte sizes, raw zero-byte count and any applicable recorded
+  design decision per exception. Require zero empty files or documented
+  coverage of every exception; unknown inventory or any unexplained empty
+  file blocks. Blood files cannot substitute for this check. No deletion,
+  exception or measurement is authorized by this proposal.
+- Permute equivalent validated sets before normalization, not just survivors
+  of admissibility. Compare canonical facts, provenance, source references,
+  conflict messages and ordered diagnostics at corresponding stages and
+  final bytes or absence. Include equal-authority conflicts and retain
+  their pre-admissibility evidence even when no fact survives. Cross-run
+  golden checks cannot substitute for these comparisons.
+
 ## Candidate interface and isolation
 
 Proposed invocation: `clinical-compiler-blood compile INPUT [--mode NURSING_RECORD_TELEGRAPHIC] [--policy-seed PATH] [--output PATH]`.
@@ -133,16 +149,45 @@ do not install tools, silently normalize errors or choose a convenient oracle.
 
 ## Applicability requiring explicit disposition
 
-Keep Python registration and documentation duties intact. Check README.md,
-docs/architecture.md and its target docs/agent/ARCHITECTURE.md for pipeline,
-contracts and invariants. The stub alone does not demonstrate literal R1
-compliance. Require a documented determination on the redirect and separate
-binary before activation; if unsatisfied, block for separate remediation.
+Before PHASE_0, require a traceable disposition for each mapping below
+in the independent review and applicable owner record. Identify the R1
+requirement, evidence and remaining gap separately. These are proposed
+scope boundaries, not findings of equivalence. Silence, signature alone
+or successful CI cannot cure a literal conflict. If any mapping would
+require a normative change, stop for a separate change, not an exception
+implied by this bundle.
+
+1. **Read-Only Phase 0 / Baseline Verification Gate.** Historical c6578b6
+   and openspec/changes/clinical-compiler-r1/outputs/inventory/ describe
+   the R1 run only. The proposed revision and isolated evidence path below
+   identify a new comparison, not a rerun or amendment of that inventory.
+   Require explicit applicability of both substitutions; never write into
+   the archive or count previous results toward the twelve claims.
+2. **Zero-Dependency CLI.** Preserve the Python [project.scripts] binding
+   clinical-compiler = clinical_compiler.cli:main and zero runtime
+   dependencies. The additional binary is a separately invoked test
+   candidate, neither a replacement nor evidence of Python registration.
+   Require confirmation that registration applies to the installed Python
+   CLI, not an obligation to package this candidate as a Python entry point.
+3. **Documentation.** Check README.md and docs/architecture.md separately
+   for nonempty content covering pipeline, contracts and invariants. The
+   latter is a compatibility pointer, not that narrative. Trace each topic
+   to docs/agent/ARCHITECTURE.md as the current authority under AGENTS.md;
+   record literal coverage and linked coverage separately. If linked
+   coverage is not sufficient under R1, require separate remediation.
+   Retain both ignore-file checks below.
+4. **Policy Content Governance.** The following interpretation concerns
+   where terms reside, not who can supply them or which option is selected.
 
 R1 describes populated NEVER_AUTO_TERMS; AGENTS.md and adapters/seed.py
 instead keep the core empty and use PolicyResolution.terms. Propose exact
 effective membership, never mutate core. Require explicit reconciliation
 of this conditional mapping before activation, not a seed choice.
+In the populated branch compare effective terms to the exact owner seed
+in both directions (no missing or extra members); separately verify the
+immutable empty core. This does not demonstrate literal population of
+NEVER_AUTO_TERMS. In the deferred branch verify the decision citation and
+empty effective set; local FC-07 injection never populates runtime policy.
 Python cites a historical deferral when the flag is
 absent. Blood may mirror this only with a durable applicable owner deferral.
 With an approved seed and no applicable deferral, require the explicit seed;
