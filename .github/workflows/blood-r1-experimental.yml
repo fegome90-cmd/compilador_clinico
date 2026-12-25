@@ -54,7 +54,7 @@ jobs:
           root = Path("experiments/blood-r1-native")
           data = json.loads((root / "source-manifest.json").read_text())
           files = sorted(str(p.relative_to(root)) for p in (root / "native-r1-candidate").glob("*.blood"))
-          files += ["differential_current.py", "publication_trace.py", "portable-contract-proposal.md", "portable-goldens.json", "portable_parity.py"]
+          files += ["differential_current.py", "publication_trace.py", "portable-contract-proposal.md", "portable-goldens.json", "portable_parity.py", "portable_help.py"]
           assert set(files) == {item["path"] for item in data["files"]}
           for item in data["files"]:
               b = (root / item["path"]).read_bytes()
@@ -128,6 +128,12 @@ jobs:
           set -euo pipefail
           command -v strace
           "$PYTHON_BIN" -B experiments/blood-r1-native/publication_trace.py --candidate "$RUNNER_TEMP/clinical-r1-blood" | tee "$RUNNER_TEMP/blood-r1-evidence/publication.json"
+
+      - name: Independent literal help gate (explicit seed)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B experiments/blood-r1-native/portable_help.py --candidate "$RUNNER_TEMP/clinical-r1-blood" | tee "$RUNNER_TEMP/blood-r1-evidence/help.json"
 
       - name: Preserve synthetic evidence even if parity or faults fail
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

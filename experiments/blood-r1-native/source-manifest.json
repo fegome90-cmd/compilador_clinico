@@ -39,9 +39,9 @@
       "sha256": "4146ef49b835a5b66c7b1bd86f3e8d8b1317fa658ab89b8e60e65fb045f6b8d8"
     },
     {
-      "bytes": 7801,
+      "bytes": 7870,
       "path": "native-r1-candidate/main.blood",
-      "sha256": "bdfb8a4808cfb39302b12684ee8b0673a89c1daa3fbccca1ee99460788830873"
+      "sha256": "54cf689ffa43b870dfe08c2d3848f69cf771b3f6490f932888bbd2525407c485"
     },
     {
       "bytes": 6700,
@@ -117,6 +117,11 @@
       "bytes": 10493,
       "path": "portable_parity.py",
       "sha256": "e6a056c93b4649219b96ce80cd8895fa21170c4f9270ce0079dea61711865595"
+    },
+    {
+      "bytes": 2913,
+      "path": "portable_help.py",
+      "sha256": "8c03b85127f713e8a5c299240eca36be847230c674a36b6aff86a0f5ec6e2830"
     }
   ],
   "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
