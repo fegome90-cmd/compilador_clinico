@@ -1,7 +1,7 @@
 """Synthetic inputs only: the probe echoes records. From blood-feed/:
 
 blood build
-PYTHONPATH=../src python3 test_lines.py
+    PYTHONPATH=../src uv run --no-sync python test_lines.py
 """
 
 import json
@@ -63,6 +63,11 @@ class FeedLines(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.compare(text.encode())
+
+    def test_read_through_eof(self) -> None:
+        large = b'"' + b"a" * (1 << 20) + b'"\n'
+        self.compare(large + b"{}")
+        self.compare(large + b"\xff")
 
     def test_invalid_utf8_discards_prior_records(self) -> None:
         for bad in (

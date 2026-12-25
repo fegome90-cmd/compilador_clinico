@@ -36,7 +36,8 @@ pub fn read_lines(data: [u8]) -> Vec<Line> fails { std.Malformed } {
 
 // Synthetic parity probe only: emit numbered input lines, not clinical output.
 pub fn main() needs { std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
-    let data = std.sys.Stdio.read_all_bytes(1048576)?
+    let data = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut data)? != 0 {}
     let lines = try { read_lines(data)? } catch {
         std.Malformed { .. } => {
             std.sys.Stdio.write_err_bytes("INPUT_CONTRACT_ERROR\tbytes are not valid UTF-8\n")?
