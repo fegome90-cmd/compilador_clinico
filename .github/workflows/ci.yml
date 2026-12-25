@@ -117,6 +117,9 @@ jobs:
       - name: Run test suite & coverage gate
         run: uv run --no-sync pytest -q
 
+      - name: Replay synthetic CLI reference
+        run: uv run --no-sync python -m unittest parity.test_cli
+
       - name: CLI entrypoint smoke check
         run: uv run --no-sync clinical-compiler --help
 
