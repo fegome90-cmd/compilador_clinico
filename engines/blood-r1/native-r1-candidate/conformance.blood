@@ -1,0 +1,205 @@
+namespace conformance
+
+priv fn whitespace(c: u32) -> bool {
+    (9 <= c && c <= 13) || (28 <= c && c <= 32) || c == 133 || c == 160 ||
+        c == 0x1680 || (0x2000 <= c && c <= 0x200a) || c == 0x2028 ||
+        c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+priv fn hex(c: u32, width: u64, digits: str) -> str {
+    let out = ""
+    for i in 0..width {
+        let index = (c.to_u64() >> ((width - i - 1) * 4)) & 15
+        out.push(digits[index..index+1])
+    }
+    out
+}
+
+priv fn quoted(s: str) -> str {
+    let quote = if s.contains("'") && !s.contains("\"") { "\"" } else { "'" }
+    let out = quote.clone()
+    let digits = "0123456789abcdef"
+    for c in s.chars() {
+        if c == 9 { out.push("\\t") }
+        else if c == 10 { out.push("\\n") }
+        else if c == 13 { out.push("\\r") }
+        else if !printable(c) {
+            if c < 256 { out.push("\\x${hex(c, 2, digits)}") }
+            else if c < 65536 { out.push("\\u${hex(c, 4, digits)}") }
+            else { out.push("\\U${hex(c, 8, digits)}") }
+        } else {
+            if c == 92 || c == quote.byte(0).to_u32() { out.push("\\") }
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push(quote)
+    out
+}
+
+priv struct Line {
+    field: str,
+    glyph: str,
+    token: str,
+    kind: str,
+    reference: str,
+}
+
+priv fn valid_name(s: str) -> bool {
+    if s.is_empty() { return false }
+    for c in s.chars() {
+        if whitespace(c) { return false }
+    }
+    true
+}
+
+// Scan backwards for the last complete suffix. Brackets are legal inside
+// both the verbatim glyph and the provenance reference.
+priv fn parse(line: str) -> Option<Line> {
+    if !line.ends_with("]") { return .None }
+    let colon = line.find(":") ?? line.len()
+    if colon == line.len() || !line[colon..].starts_with(": ") || !valid_name(line[..colon]) {
+        return .None
+    }
+    let end = line.len() - 1
+    let i = end
+    while i > colon + 2 {
+        i -= 1
+        if line.byte(i) != ' ' || line.byte(i+1) != '[' { continue }
+        let start = i + 2
+        let j = start
+        while j < end {
+            let b = line.byte(j)
+            if b != '_' && (b < 'a' || b > 'z') { break }
+            j += 1
+        }
+        if j == start || line.byte(j) != ']' { continue }
+        let kind = ""
+        let reference = ""
+        if j != end {
+            if !line[j+1..].starts_with(" [") { continue }
+            let k = j + 3
+            let space = k
+            while space < end && line.byte(space) != ' ' && line.byte(space) != ']' {
+                space += 1
+            }
+            if line.byte(space) != ' ' || !valid_name(line[k..space]) {
+                continue
+            }
+            kind = line[k..space].clone()
+            reference = line[space+1..end].clone()
+        }
+        return .Some(Line {
+            field: line[..colon].clone(), glyph: line[colon+2..i].clone(),
+            token: line[start..j].clone(), kind, reference,
+        })
+    }
+    .None
+}
+
+priv fn blank(s: str) -> bool {
+    for c in s.chars() {
+        if !whitespace(c) { return false }
+    }
+    true
+}
+
+priv fn check_line(line: str, n: u64, mut seen: Set<str>, mut ordered: Vec<str>, mut errors: Vec<str>) {
+    let trailing = false
+    let code = ""
+    for c in line.chars() {
+        trailing = whitespace(c)
+        if code == "" && ((c < 32 && c != 13) || (127 <= c && c <= 159) || c == 0x2028 || c == 0x2029) {
+            code = hex(c, 4, "0123456789ABCDEF")
+        }
+    }
+    if trailing { errors.push("line $n: trailing whitespace is forbidden") }
+    let .Some(row) = parse(line) else {
+        errors.push("line $n: does not match the telegraphic line grammar")
+        return
+    }
+    if row.field != "FC" && row.field != "TA" {
+        errors.push("line $n: field ${quoted(row.field)} is outside the frozen contract vocabulary")
+    }
+    let token = row.token
+    let expected = match token {
+        "unknown" | "not_assessed" => "unknown",
+        "missing" => "missing",
+        "not_applicable" => "not_applicable",
+        _ => "",
+    }
+    if expected == "" && token != "present" {
+        errors.push("line $n: missingness token '$token' is outside the frozen taxonomy")
+    } else {
+        if expected != "" && row.glyph != expected {
+            errors.push("line $n: glyph ${quoted(row.glyph)} does not match the required glyph '$expected' for missingness '$token'")
+        }
+        if token == "not_assessed" && row.kind != "" {
+            errors.push("line $n: not_assessed must not carry provenance")
+        } else if token != "not_assessed" && row.kind == "" {
+            errors.push("line $n: missingness '$token' requires a provenance segment — only the unassessed [not_assessed] line carries no source (P0-1)")
+        }
+    }
+    if row.kind != "" {
+        if row.kind != "lab" && row.kind != "monitor" && row.kind != "clinical_note" {
+            errors.push("line $n: source_kind ${quoted(row.kind)} is outside the frozen source vocabulary")
+        }
+        if blank(row.reference) {
+            errors.push("line $n: provenance source_ref is empty or whitespace-only — an assessed line must carry non-empty provenance (audit remediation 2026-08-30)")
+        }
+    }
+    if code != "" {
+        errors.push("line $n: contains canonical-breaking character U+$code — no canonical single-line rendering exists for a document line (canonical-char parity, audit remediation 2026-08-30)")
+    }
+    ordered.push(row.field.clone())
+    if !seen.insert(row.field.clone()) {
+        errors.push("line $n: field ${quoted(row.field)} appears more than once — one line per field (P0-1)")
+    }
+}
+
+pub fn lint_conformance(document: [u8], mode: str) -> Vec<str> {
+    let errors = Vec.new<str>()
+    if mode != "NURSING_RECORD_TELEGRAPHIC" {
+        errors.push("unknown document mode ${quoted(mode)} — no conformance rules are available to validate against")
+        return errors
+    }
+    let size = document.len()
+    if size == 0 || document[size-1] != 10 || (size >= 2 && document[size-2] == 10) {
+        errors.push("document does not end with exactly one final newline")
+    }
+    if document.find_byte(0, size, 13) != size {
+        errors.push("document contains a carriage return — mode output is LF-only")
+    }
+    let text = try { std.text.from_utf8_slice(document)? } catch {
+        std.Malformed { .. } => {
+            errors.push("document bytes are not valid UTF-8")
+            return errors
+        }
+    }
+    let seen = Set.new<str>()
+    let ordered = Vec.new<str>()
+    let number: u64 = 1
+    let start: u64 = 0
+    loop {
+        let end = document.find_byte(start, size, 10)
+        check_line(text[start..end], number, mut seen, mut ordered, mut errors)
+        if end == size || end + 1 == size { break }
+        start = end + 1
+        number += 1
+    }
+    if errors.is_empty() && (ordered.len() != 2 || ordered[0] != "FC" || ordered[1] != "TA") {
+        errors.push("document must contain each contract field exactly once in codepoint order")
+    }
+    errors
+}
+
+test "last matching suffix and literal brackets" {
+    let text = "FC: [missing] [present] [monitor a] b]\nTA: unknown [not_assessed]\n"
+    assert lint_conformance(text, "NURSING_RECORD_TELEGRAPHIC").is_empty()
+}
+
+test "byte checks precede decoding and stop before grammar" {
+    let data: [u8; 2] = [13, 255]
+    let errors = lint_conformance(data, "NURSING_RECORD_TELEGRAPHIC")
+    assert errors.len() == 3
+    assert errors[2] == "document bytes are not valid UTF-8"
+}

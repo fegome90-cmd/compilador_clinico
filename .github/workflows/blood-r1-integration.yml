@@ -1,0 +1,201 @@
+name: Blood R1 preactivation staging candidate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  native-staging:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/blood-r1-staging' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11.16", "3.12.14"]
+    env:
+      PYTHON_VERSION: "${{ matrix.python }}"
+      ORIGINAL_ORACLE: d46de752c3227d4aaa6c6a09c53c9d614f8822a2
+      HARDENED_ORACLE: 36bb1df7096f2e68c3446c0943142d3d2fe90f1f
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+    steps:
+      - name: Checkout exact trusted staging head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify additions-only scope and exact pinned reference sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$HARDENED_ORACLE" HEAD
+          git merge-base --is-ancestor "$ORIGINAL_ORACLE" "$HARDENED_ORACLE"
+          git diff --check "$HARDENED_ORACLE" HEAD
+          git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$HARDENED_ORACLE" HEAD
+          while IFS= read -r path; do
+            case "$path" in
+              engines/blood-r1/*|.github/workflows/blood-r1-integration.yml) ;;
+              *) printf 'Forbidden change: %s\n' "$path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$HARDENED_ORACLE" HEAD)
+          mkdir -p "$RUNNER_TEMP/oracle-original" "$RUNNER_TEMP/oracle-hardened"
+          git archive "$ORIGINAL_ORACLE" src | tar -x -C "$RUNNER_TEMP/oracle-original"
+          git archive "$HARDENED_ORACLE" src | tar -x -C "$RUNNER_TEMP/oracle-hardened"
+
+      - name: Set up exact interpreter
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "${{ matrix.python }}"
+          enable-cache: false
+
+      - name: Verify source pins and offline control plane
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -c 'import sys, os; assert ".".join(map(str,sys.version_info[:3])) == os.environ["PYTHON_VERSION"]; print(sys.version)'
+          CLANG_BIN=$(command -v clang-18)
+          "$CLANG_BIN" --version
+          printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
+          cd engines/blood-r1
+          "$PYTHON_BIN" -B -c 'import artifact; artifact.verify_sources()'
+          "$PYTHON_BIN" -B -m unittest -v test_artifact
+
+      - name: Fetch official pinned Blood 0.0.23
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Blood check
+        working-directory: engines/blood-r1/native-r1-candidate
+        run: blood check
+      - name: Blood test
+        working-directory: engines/blood-r1/native-r1-candidate
+        run: blood test
+      - name: Blood lint
+        working-directory: engines/blood-r1/native-r1-candidate
+        run: blood lint
+      - name: Build native ELF and inspect linkage
+        working-directory: engines/blood-r1/native-r1-candidate
+        run: |
+          set -euo pipefail
+          blood build -o "$RUNNER_TEMP/clinical-r1-blood"
+          test -x "$RUNNER_TEMP/clinical-r1-blood"
+          file "$RUNNER_TEMP/clinical-r1-blood"
+          readelf -h "$RUNNER_TEMP/clinical-r1-blood"
+          readelf -d "$RUNNER_TEMP/clinical-r1-blood" | tee "$RUNNER_TEMP/blood-linkage.txt"
+          if grep -E 'libpython|\((RPATH|RUNPATH)\)' "$RUNNER_TEMP/blood-linkage.txt"; then exit 1; fi
+
+      - name: Package and prepare private staging (no execution)
+        id: stage
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/blood-artifact" "$RUNNER_TEMP/blood-staging" "$RUNNER_TEMP/blood-evidence"
+          "$PYTHON_BIN" -B engines/blood-r1/artifact.py pack \
+            --binary "$RUNNER_TEMP/clinical-r1-blood" --integration-commit "$EXPECTED_HEAD" \
+            --output-parent "$RUNNER_TEMP/blood-artifact" | tee "$RUNNER_TEMP/blood-evidence/receipt.json"
+          ARCHIVE=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive"])' "$RUNNER_TEMP/blood-evidence/receipt.json")
+          DIGEST=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$RUNNER_TEMP/blood-evidence/receipt.json")
+          "$PYTHON_BIN" -B engines/blood-r1/artifact.py verify \
+            --archive "$ARCHIVE" --expected-sha256 "$DIGEST" --expected-commit "$EXPECTED_HEAD"
+          "$PYTHON_BIN" -B engines/blood-r1/artifact.py stage \
+            --archive "$ARCHIVE" --expected-sha256 "$DIGEST" --expected-commit "$EXPECTED_HEAD" \
+            --stage-parent "$RUNNER_TEMP/blood-staging" | tee "$RUNNER_TEMP/blood-evidence/stage.json"
+          STAGED_BLOOD=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["staged_executable"])' "$RUNNER_TEMP/blood-evidence/stage.json")
+          echo "STAGED_BLOOD=$STAGED_BLOOD" >> "$GITHUB_ENV"
+          test "$(sha256sum "$STAGED_BLOOD" | cut -d' ' -f1)" = 2a22197844f7d6a5ed0b5f26d7e9d21763713658a3b2d3dd5d10c3a957c32603
+          cp "$ARCHIVE" "$RUNNER_TEMP/blood-evidence/candidate.tar"
+          cp "$RUNNER_TEMP/blood-linkage.txt" "$RUNNER_TEMP/blood-evidence/linkage.txt"
+
+      - name: Native portable gate and historical comparisons
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B engines/blood-r1/portable_parity.py \
+            --official "$RUNNER_TEMP/oracle-original" \
+            --experimental "$RUNNER_TEMP/oracle-hardened" \
+            --candidate "$STAGED_BLOOD" \
+            --report "$RUNNER_TEMP/blood-evidence/portable.json"
+
+      - name: Native publication faults on staged ELF
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' && matrix.python == '3.12.14' }}
+        run: |
+          set -euo pipefail
+          command -v strace
+          "$PYTHON_BIN" -B engines/blood-r1/publication_trace.py --candidate "$STAGED_BLOOD" | tee "$RUNNER_TEMP/blood-evidence/publication.json"
+
+      - name: Independent literal help gate
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B engines/blood-r1/portable_help.py --candidate "$STAGED_BLOOD" | tee "$RUNNER_TEMP/blood-evidence/help.json"
+
+      - name: Synthetic explicit engines and no automatic fallback
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          uv sync --locked --python "$PYTHON_BIN"
+          "$PYTHON_BIN" -B engines/blood-r1/staging_smoke.py --candidate "$STAGED_BLOOD" \
+            --python-official "$GITHUB_WORKSPACE/.venv/bin/clinical-compiler" | tee "$RUNNER_TEMP/blood-evidence/selection.json"
+          git diff --exit-code
+
+      - name: Retain candidate and synthetic evidence (not a release)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-staging-python-${{ matrix.python }}
+          path: ${{ runner.temp }}/blood-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  compare-staging-builds:
+    needs: native-staging
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/blood-r1-staging' && needs.native-staging.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout same candidate for offline verification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Download two outputs from this CI run only
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: blood-r1-staging-python-*
+          path: ${{ runner.temp }}/independent-builds
+          merge-multiple: false
+      - name: Require identical canonical archives and exact reviewed binary
+        env:
+          EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          A="$RUNNER_TEMP/independent-builds/blood-r1-staging-python-3.11.16"
+          B="$RUNNER_TEMP/independent-builds/blood-r1-staging-python-3.12.14"
+          cmp "$A/candidate.tar" "$B/candidate.tar"
+          DIGEST=$(sha256sum "$A/candidate.tar" | cut -d' ' -f1)
+          for dir in "$A" "$B"; do
+            python3 -B engines/blood-r1/artifact.py verify --archive "$dir/candidate.tar" \
+              --expected-sha256 "$DIGEST" --expected-commit "$EXPECTED_HEAD"
+            python3 -B - "$dir/receipt.json" "$DIGEST" "$EXPECTED_HEAD" <<'PY'
+          import json,sys
+          receipt=json.load(open(sys.argv[1]))
+          assert receipt["archive_sha256"] == sys.argv[2]
+          assert receipt["integration_commit"] == sys.argv[3]
+          assert receipt["binary_sha256"] == "2a22197844f7d6a5ed0b5f26d7e9d21763713658a3b2d3dd5d10c3a957c32603"
+          assert receipt["clinical_approved"] is False
+          PY
+          done
+          echo "Identical reviewed staging archives: $DIGEST"

@@ -1,0 +1,130 @@
+{
+  "blood_linux_x86_64_sha256": "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
+  "blood_tag_commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
+  "blood_version": "0.0.23",
+  "files": [
+    {
+      "bytes": 2587,
+      "path": "native-r1-candidate/admit.blood",
+      "sha256": "a037936786af53be74de17beb4b72edac8f8ae892cb6bbfa870ad9a2c9c7fa08"
+    },
+    {
+      "bytes": 2329,
+      "path": "native-r1-candidate/boundary_tests.blood",
+      "sha256": "e4f547705d9d9095499c1766310bc2028429645907cf656ab74a80b50c9b7c51"
+    },
+    {
+      "bytes": 7520,
+      "path": "native-r1-candidate/conformance.blood",
+      "sha256": "c3bdf1f1405cda6cc6c1a9f4408af09d198e5ef412fba0fce57c41d2e9839f59"
+    },
+    {
+      "bytes": 11019,
+      "path": "native-r1-candidate/conformance_printable.blood",
+      "sha256": "2011633dea24acf22fdd692e132a1ae166e4b8bb1befca783200fc1066003a80"
+    },
+    {
+      "bytes": 4374,
+      "path": "native-r1-candidate/contract.blood",
+      "sha256": "5a75a4d9266b164981de195d8293bfd9cd6dbed2de30bd9d6b20a9d58f4fd21f"
+    },
+    {
+      "bytes": 1160,
+      "path": "native-r1-candidate/feed.blood",
+      "sha256": "fa21b4ae5988fc883bf440cc7ac251e9cf73e491d7f258ee4dcaee3f546d4906"
+    },
+    {
+      "bytes": 4635,
+      "path": "native-r1-candidate/lossless_text.blood",
+      "sha256": "4146ef49b835a5b66c7b1bd86f3e8d8b1317fa658ab89b8e60e65fb045f6b8d8"
+    },
+    {
+      "bytes": 7870,
+      "path": "native-r1-candidate/main.blood",
+      "sha256": "54cf689ffa43b870dfe08c2d3848f69cf771b3f6490f932888bbd2525407c485"
+    },
+    {
+      "bytes": 6700,
+      "path": "native-r1-candidate/normalize.blood",
+      "sha256": "3ed63d3ae838faccf5123068b0d15a90d73a72bef504e367c16e7113775f17ae"
+    },
+    {
+      "bytes": 167,
+      "path": "native-r1-candidate/package.blood",
+      "sha256": "5ed9c3f2af4cd21bc57f002301ae10a6fda876644b1b735d2066f03076f294d7"
+    },
+    {
+      "bytes": 7671,
+      "path": "native-r1-candidate/pipeline.blood",
+      "sha256": "707448556f5bba8946c6febc147130e19fb37bb5c0d9fc5d8dec2fd2233c665b"
+    },
+    {
+      "bytes": 6855,
+      "path": "native-r1-candidate/policy.blood",
+      "sha256": "466c0f336c4681967031358894ebb481473666eccc4db4c807bacf91f025b74b"
+    },
+    {
+      "bytes": 734,
+      "path": "native-r1-candidate/publish.blood",
+      "sha256": "9bc42abd18a3bdc85385a539d15f447389a49ceab00c23533f57548f9cfe4862"
+    },
+    {
+      "bytes": 5644,
+      "path": "native-r1-candidate/record_json.blood",
+      "sha256": "adec89e1794a882136c326e2835bb8ed510f75fd398f62968a6120c3ac98d16e"
+    },
+    {
+      "bytes": 11507,
+      "path": "native-r1-candidate/record_repr.blood",
+      "sha256": "c4c62da0cc8f5b5c068ff44a305915fc470d8d9f8eac9ccd3bde2c70de462be6"
+    },
+    {
+      "bytes": 2062,
+      "path": "native-r1-candidate/render_safety.blood",
+      "sha256": "d3df2e7c4e9a372e24fca7e1a28064dafed9e9aefd78b5eb66d74a61342201f4"
+    },
+    {
+      "bytes": 7664,
+      "path": "native-r1-candidate/renderer.blood",
+      "sha256": "4b3e0798aa7d344c81266c9e1d69763fe5f2a205c984eb75a771369471042fe1"
+    },
+    {
+      "bytes": 1861,
+      "path": "native-r1-candidate/selection.blood",
+      "sha256": "0732c8148b3c8fa0914c0d6ebc0438e3fb237f9cf8747f08c600f24fdad68c1e"
+    },
+    {
+      "bytes": 19141,
+      "path": "differential_current.py",
+      "sha256": "c59e0a2bb0c5bd3d54e561743df2d28d43b01d3f326eeff05542053cbeebd20d"
+    },
+    {
+      "bytes": 7816,
+      "path": "publication_trace.py",
+      "sha256": "e0c2fe03581f35d366bcdb27ace811d4bb1034005ad2a1b675fb81b3e5da6bf7"
+    },
+    {
+      "bytes": 8108,
+      "path": "portable-contract-proposal.md",
+      "sha256": "9a4beb947806e4814ad94acfac7c5509b8c1946eb4e86681e0de5441bdfbfba9"
+    },
+    {
+      "bytes": 14998,
+      "path": "portable-goldens.json",
+      "sha256": "a67c943bb59ecb1a9496116c6ba5f6e9ac20f7f195fab25353b4f92ee3d6741e"
+    },
+    {
+      "bytes": 10493,
+      "path": "portable_parity.py",
+      "sha256": "e6a056c93b4649219b96ce80cd8895fa21170c4f9270ce0079dea61711865595"
+    },
+    {
+      "bytes": 2913,
+      "path": "portable_help.py",
+      "sha256": "8c03b85127f713e8a5c299240eca36be847230c674a36b6aff86a0f5ec6e2830"
+    }
+  ],
+  "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
+  "production_source": "36bb1df7096f2e68c3446c0943142d3d2fe90f1f",
+  "status": "EXPERIMENTAL_NOT_VALIDATED"
+}

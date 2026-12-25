@@ -1,0 +1,64 @@
+namespace selection
+
+// Projection of the admissible aggregate: unique IDs in (field, id) order.
+// Clinical values remain exclusively in the canonical facts.
+pub struct CanonicalRefs {
+    pub ids: Vec<str>
+}
+
+pub struct DocumentEntry {
+    pub clinical_fact_ref: str
+    pub presentation_role: str
+}
+
+pub struct DocumentIR {
+    pub document_mode: str
+    pub entries: Vec<DocumentEntry>
+}
+
+pub struct Diagnostic {
+    pub code: str
+    pub message: str
+}
+
+pub enum Selection {
+    Selected { document: DocumentIR }
+    Rejected { diagnostics: Vec<Diagnostic> }
+}
+
+const MODE: str = "NURSING_RECORD_TELEGRAPHIC"
+
+pub fn select(facts: CanonicalRefs, mode: str) -> Selection {
+    if mode != MODE || facts.ids.len() == 0 {
+        let name = lossless_text.repr(lossless_text.from_utf8(mode))
+        let errors = Vec.new<Diagnostic>()
+        if mode != MODE {
+            errors.push(Diagnostic {
+                code: "DOCUMENT_SELECTION_ERROR"
+                message: "unknown document mode $name — supported modes: ['$MODE']"
+            })
+        }
+        if facts.ids.len() == 0 {
+            errors.push(Diagnostic {
+                code: "DOCUMENT_SELECTION_ERROR"
+                message: "no admissible canonical facts for document mode $name — cannot assemble a document"
+            })
+        }
+        return .Rejected(errors)
+    }
+    let entries = Vec.new<DocumentEntry>()
+    for id in facts.ids {
+        entries.push(DocumentEntry {
+            clinical_fact_ref: id.clone()
+            presentation_role: "telegraphic_entry"
+        })
+    }
+    .Selected(DocumentIR { document_mode: mode.clone(), entries: entries })
+}
+
+test "enumerate both faults without a partial document" {
+    match select(CanonicalRefs { ids: [] }, "bad") {
+        .Rejected(errors) => assert errors.len() == 2,
+        .Selected(_) => assert false,
+    }
+}
