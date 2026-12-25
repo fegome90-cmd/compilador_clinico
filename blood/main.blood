@@ -1,0 +1,60 @@
+namespace telegraphic
+
+priv fn glyph(value: str, status: str) -> str fails { std.Malformed } {
+    if status == "present" {
+        value.clone()
+    } else if status == "missing" || status == "not_applicable" {
+        status.clone()
+    } else if status == "unknown" || status == "not_assessed" {
+        "unknown"
+    } else {
+        fail std.Malformed { at: 0 }
+    }
+}
+
+// Test transport only: Python supplies validated columns in canonical order.
+priv fn render(input: str) -> str fails { std.Malformed } {
+    if !input.ends_with("\n") || input.contains("\r") {
+        fail std.Malformed { at: 0 }
+    }
+    let out = ""
+    for row in input.lines() {
+        let parts = row.split("\t")
+        if parts.len() == 2 && parts[0] == "uncovered" && parts[1] != "" {
+            out.push("${parts[1]}: unknown [not_assessed]\n")
+        } else if parts.len() == 6 && parts[0] == "fact" {
+            if parts[1] == "" || parts[4] == "" || parts[5] == "" {
+                fail std.Malformed { at: 0 }
+            }
+            let value = glyph(parts[2], parts[3])?
+            out.push("${parts[1]}: ${value} [${parts[3]}] [${parts[4]} ${parts[5]}]\n")
+        } else {
+            fail std.Malformed { at: 0 }
+        }
+    }
+    if out == "" {
+        fail std.Malformed { at: 0 }
+    }
+    out
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let input = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    std.sys.Stdio.write_out(render(input)?)?
+}
+
+test "uncovered field and verbatim UTF-8 provenance" {
+    let rows = "uncovered\tFC\nfact\tTA\tá\tpresent\tmonitor\tñ-診\n"
+    assert render(rows)? == "FC: unknown [not_assessed]\nTA: á [present] [monitor ñ-診]\n"
+}
+
+test "assessed absence retains provenance" {
+    let rows = "fact\tTA\t\tmissing\tclinical_note\tn-1\n"
+    assert render(rows)? == "TA: missing [missing] [clinical_note n-1]\n"
+}
+
+test "absence vocabulary" {
+    assert glyph("", "not_applicable")? == "not_applicable"
+    assert glyph("", "unknown")? == "unknown"
+    assert glyph("", "not_assessed")? == "unknown"
+}

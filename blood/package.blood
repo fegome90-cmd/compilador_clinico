@@ -1,0 +1,5 @@
+Package {
+    name: "telegraphic"
+    version: "0.1.0"
+    entry: "telegraphic.main"
+}
