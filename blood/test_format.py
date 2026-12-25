@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
+from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,8 +14,18 @@ from clinical_compiler.adapters.seed import (
     DEFERRED_BY_OWNER_DECISION,
     approved_empty_by_deferral,
 )
-from clinical_compiler.core.ir import CanonicalClinicalIR
-from clinical_compiler.core.types import Missingness
+from clinical_compiler.core.ir import (
+    CanonicalClinicalFact,
+    CanonicalClinicalIR,
+    DocumentEntry,
+    DocumentIR,
+)
+from clinical_compiler.core.types import (
+    Certainty,
+    ClinicalValue,
+    Missingness,
+    Provenance,
+)
 from clinical_compiler.passes.document_selection import NURSING_RECORD_TELEGRAPHIC
 from clinical_compiler.renderers.deterministic import (
     CANONICAL_BREAKING_CHARACTERS,
@@ -26,23 +37,26 @@ GOLD = HERE.parent / "tests/golden"
 POLICY = approved_empty_by_deferral(DEFERRED_BY_OWNER_DECISION)
 
 
-def columns(ir: CanonicalClinicalIR) -> bytes:
-    rows: dict[tuple[str, str], tuple[str, ...]] = {}
+def columns(ir: CanonicalClinicalIR) -> tuple[bytes, ...]:
+    rows: list[tuple[str, ...]] = []
     uncovered = set(CONTRACT)
     for fact in ir.facts:
         uncovered.discard(fact.field_id)
         value = fact.value
-        rows[fact.field_id, fact.clinical_fact_id] = (
-            "fact",
-            fact.field_id,
-            str(value.value) if value.missingness is Missingness.PRESENT else "",
-            value.missingness.value,
-            value.provenance.source_kind,
-            value.provenance.source_ref,
+        rows.append(
+            (
+                "fact",
+                fact.field_id,
+                fact.clinical_fact_id,
+                str(value.value) if value.missingness is Missingness.PRESENT else "",
+                value.missingness.value,
+                value.provenance.source_kind,
+                value.provenance.source_ref,
+            )
         )
     for field in uncovered:
-        rows[field, ""] = ("uncovered", field)
-    return "".join("\t".join(rows[key]) + "\n" for key in sorted(rows)).encode()
+        rows.append(("uncovered", field))
+    return tuple(("\t".join(row) + "\n").encode() for row in rows)
 
 
 def blood(data: bytes) -> subprocess.CompletedProcess[bytes]:
@@ -61,9 +75,15 @@ class FormatTests(unittest.TestCase):
         if expected is not None:
             self.assertEqual(result.document, expected)
         render.assert_called_once()
-        actual = blood(columns(render.call_args.args[1]))
-        self.assertEqual(actual.returncode, 0, actual.stderr)
-        self.assertEqual(actual.stdout, result.document)
+        self.compare_orders(render.call_args.args[1], result.document)
+
+    def compare_orders(self, ir: CanonicalClinicalIR, expected: bytes) -> None:
+        rows = columns(ir)
+        for order in permutations(rows):
+            with self.subTest(order=order):
+                actual = blood(b"".join(order))
+                self.assertEqual(actual.returncode, 0, actual.stderr)
+                self.assertEqual(actual.stdout, expected)
 
     def test_golden(self) -> None:
         for case in ("pc1_unassessed_fc", "pc2_assessed_absence_ta", "standard_mixed"):
@@ -91,6 +111,35 @@ class FormatTests(unittest.TestCase):
     def test_repeated_field(self) -> None:
         self.compare(record("FC", 72) + record("FC", 72, fact_id="other"))
 
+    def test_same_field_orders_by_clinical_id_not_provenance(self) -> None:
+        # Normalization coalesces equal readings, so exercise the renderer directly.
+        facts = CanonicalClinicalIR(
+            tuple(
+                CanonicalClinicalFact(
+                    clinical_fact_id=key,
+                    field_id="FC",
+                    value=ClinicalValue(
+                        72,
+                        Certainty.CONFIRMED,
+                        Missingness.PRESENT,
+                        Provenance("monitor", ref),
+                    ),
+                    source_fact_refs=(ref,),
+                )
+                for key, ref in (("診", "a"), ("é", "b"), ("e", "z"))
+            )
+        )
+        document = DocumentIR(
+            NURSING_RECORD_TELEGRAPHIC,
+            tuple(
+                DocumentEntry(fact.clinical_fact_id, "telegraphic_entry")
+                for fact in facts.facts
+            ),
+        )
+        result = render_document(document, facts)
+        self.assertFalse(result.diagnostics)
+        self.compare_orders(facts, result.admitted[0])
+
     def test_rejected_feeds_never_yield_a_document(self) -> None:
         valid = record("FC", 72)
         self.reject(valid + record("FC", 73, fact_id="other"))
@@ -107,15 +156,18 @@ class FormatTests(unittest.TestCase):
         self.assertIsNone(result.document)
 
     def test_bad_transport_never_writes_a_prefix(self) -> None:
-        fact = b"fact\tTA\tx\tpresent\tmonitor\t"
+        fact = b"fact\tTA\tid\tx\tpresent\tmonitor\t"
         for tail in (
             b"fact\tTA\n",
-            b"fact\tTA\tx\tbogus\tmonitor\tm\n",
+            b"fact\tTA\t\tx\tpresent\tmonitor\tm\n",
+            b"fact\tTA\tid\tx\tbogus\tmonitor\tm\n",
             fact,
             fact + b"m",
             fact + b"\n",
             fact + b"m\r\n",
             b"uncovered\tTA",
+            b"uncovered\t\n",
+            b"fact\tTA\tid\tx\tpresent\t\tm\n",
             b"\xff\n",
         ):
             with self.subTest(tail=tail):

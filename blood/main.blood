@@ -12,28 +12,51 @@ priv fn glyph(value: str, status: str) -> str fails { std.Malformed } {
     }
 }
 
-// Test transport only: Python supplies validated columns in canonical order.
+priv struct Entry {
+    field: str,
+    fact_id: str,
+    line: str,
+}
+
+priv fn compare_entries(a: Entry, b: Entry) -> std.Ordering {
+    a.field.cmp(b.field).then(a.fact_id.cmp(b.fact_id))
+}
+
+// Test transport only: Python supplies validated columns in arbitrary order.
 priv fn render(input: str) -> str fails { std.Malformed } {
     if !input.ends_with("\n") || input.contains("\r") {
         fail std.Malformed { at: 0 }
     }
-    let out = ""
+    let entries = Vec.new<Entry>()
     for row in input.lines() {
         let parts = row.split("\t")
         if parts.len() == 2 && parts[0] == "uncovered" && parts[1] != "" {
-            out.push("${parts[1]}: unknown [not_assessed]\n")
-        } else if parts.len() == 6 && parts[0] == "fact" {
-            if parts[1] == "" || parts[4] == "" || parts[5] == "" {
+            entries.push(Entry {
+                field: parts[1].clone(),
+                fact_id: "",
+                line: "${parts[1]}: unknown [not_assessed]\n",
+            })
+        } else if parts.len() == 7 && parts[0] == "fact" {
+            if parts[1] == "" || parts[2] == "" || parts[5] == "" || parts[6] == "" {
                 fail std.Malformed { at: 0 }
             }
-            let value = glyph(parts[2], parts[3])?
-            out.push("${parts[1]}: ${value} [${parts[3]}] [${parts[4]} ${parts[5]}]\n")
+            let value = glyph(parts[3], parts[4])?
+            entries.push(Entry {
+                field: parts[1].clone(),
+                fact_id: parts[2].clone(),
+                line: "${parts[1]}: ${value} [${parts[4]}] [${parts[5]} ${parts[6]}]\n",
+            })
         } else {
             fail std.Malformed { at: 0 }
         }
     }
-    if out == "" {
+    if entries.is_empty() {
         fail std.Malformed { at: 0 }
+    }
+    entries.sort_by(compare_entries)
+    let out = ""
+    for entry in entries {
+        out.push(entry.line)
     }
     out
 }
@@ -44,12 +67,12 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
 }
 
 test "uncovered field and verbatim UTF-8 provenance" {
-    let rows = "uncovered\tFC\nfact\tTA\tá\tpresent\tmonitor\tñ-診\n"
+    let rows = "fact\tTA\tid\tá\tpresent\tmonitor\tñ-診\nuncovered\tFC\n"
     assert render(rows)? == "FC: unknown [not_assessed]\nTA: á [present] [monitor ñ-診]\n"
 }
 
 test "assessed absence retains provenance" {
-    let rows = "fact\tTA\t\tmissing\tclinical_note\tn-1\n"
+    let rows = "fact\tTA\tid\t\tmissing\tclinical_note\tn-1\n"
     assert render(rows)? == "TA: missing [missing] [clinical_note n-1]\n"
 }
 
