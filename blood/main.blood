@@ -1,8 +1,42 @@
 namespace telegraphic
 
+priv fn float_glyph(x: f64) -> str {
+    let shortest = ""
+    std.text.push_f64_shortest(mut shortest, x)
+    if shortest == "NaN" { return "nan" }
+    let parts = shortest.split("e")
+    if parts.len() == 1 { return shortest }
+    // Python always prints an exponent sign and at least two digits.
+    let exponent = parts[1]
+    if exponent.starts_with("-") {
+        if exponent.len() == 2 {
+            let digit = exponent[1..2]
+            return "${parts[0]}e-0$digit"
+        }
+        return shortest
+    }
+    "${parts[0]}e+$exponent"
+}
+
+priv fn present(value: str) -> str fails { std.Malformed, std.Overflow } {
+    if value.starts_with("s") { return value[1..value.len()].clone() }
+    if value.starts_with("i") {
+        let n = std.bigint.BigInt.parse_radix(value[1..value.len()], 16)?
+        return n.to_str()
+    }
+    if value.starts_with("f") {
+        let bits = std.num.parse_u64(value[1..value.len()])?
+        return float_glyph(std.f64.from_bits(bits))
+    }
+    fail std.Malformed { at: 0 }
+}
+
 priv fn glyph(value: str, status: str) -> str fails { std.Malformed } {
     if status == "present" {
-        value.clone()
+        try { present(value)? } catch {
+            std.Overflow {} => fail std.Malformed { at: 0 },
+            _ => ?
+        }
     } else if status == "missing" || status == "not_applicable" {
         status.clone()
     } else if status == "unknown" || status == "not_assessed" {
@@ -61,7 +95,7 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
 }
 
 test "uncovered field and verbatim UTF-8 provenance" {
-    let rows = "fact\tTA\tid\tá\tpresent\tmonitor\tñ-診\nuncovered\tFC\n"
+    let rows = "fact\tTA\tid\tsá\tpresent\tmonitor\tñ-診\nuncovered\tFC\n"
     assert render(rows)? == "FC: unknown [not_assessed]\nTA: á [present] [monitor ñ-診]\n"
 }
 
@@ -74,4 +108,12 @@ test "absence vocabulary" {
     assert glyph("", "not_applicable")? == "not_applicable"
     assert glyph("", "unknown")? == "unknown"
     assert glyph("", "not_assessed")? == "unknown"
+}
+
+test "typed numbers and verbatim strings" {
+    assert present("i-ff")? == "-255"
+    assert present("si-ff")? == "i-ff"
+    assert present("f9223372036854775808")? == "-0.0"
+    assert float_glyph(1.0e16) == "1e+16"
+    assert float_glyph(1.0e-5) == "1e-05"
 }
