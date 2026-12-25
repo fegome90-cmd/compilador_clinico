@@ -1,13 +1,14 @@
 namespace policy_seed
 
-pub enum Resolution {
-    Populated(Vec<Vec<u32>>),
-    ApprovedEmptyByDeferral(str),
-}
+// A resolved policy can only be constructed by this validating module.
+// No approved-empty or deferral variant in the experimental Blood contract.
+pub struct Resolution { terms: Vec<Vec<u32>> }
+
+pub fn resolved_terms(policy: Resolution) -> Vec<Vec<u32>> { policy.terms.clone() }
 
 @derive(Copy) pub enum Fault {
     MissingFile, UnreadableFile, MalformedJson, WrongShape,
-    NonStringTerm, EmptyTerm, EmptyTerms, UnrepresentableTerm, DecoderLimit, DeferralNotAuthorized
+    NonStringTerm, EmptyTerm, EmptyTerms, UnrepresentableTerm, DecoderLimit, NestingLimit, SeedRequired
 }
 
 pub struct Unresolved {
@@ -41,7 +42,7 @@ priv fn syntax(prefix: str, text: str, at: u64, reason: str) -> Unresolved {
     problem(.MalformedJson, "$prefix is not valid JSON: $reason at line $line column $column")
 }
 
-priv fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
+pub fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
     if text.starts_with("﻿") {
         fail syntax(prefix, text, 0, "Unexpected UTF-8 BOM (decode using utf-8-sig)")
     }
@@ -50,7 +51,7 @@ priv fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
         record_json.DecodeError.DuplicateMember => fail problem(.MalformedJson, "$prefix is not valid JSON: duplicate JSON object member"),
         record_json.DecodeError.NonfiniteConstant => fail problem(.MalformedJson, "$prefix is not valid JSON: non-finite JSON constant"),
         record_json.DecodeError.IntegerLimit { digits } => fail problem(.DecoderLimit, record_json.integer_limit_message(digits)),
-        record_json.DecodeError.Depth => fail problem(.DecoderLimit, "RecursionError: maximum recursion depth exceeded while decoding JSON")
+        record_json.DecodeError.Depth => fail problem(.NestingLimit, "$prefix ${record_json.nesting_limit_message()}")
     }
     let bad = "$prefix must be exactly {'terms': [...]} — a JSON object with the single key 'terms'"
     let .Object(fields) = root else { fail problem(.WrongShape, bad) }
@@ -84,7 +85,7 @@ priv fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
         if !seen { terms.push(term) }
     }
     terms.sort_by { a, b => lossless_text.compare(a, b) }
-    .Populated(terms)
+    Resolution { terms }
 }
 
 priv fn label(path: str) -> str {
@@ -105,9 +106,8 @@ pub fn normalized_path(path: str) -> str {
 
 pub fn resolve(seed: Option<str>) -> Resolution needs { std.sys.Fs } fails { Unresolved } {
     let .Some(input) = seed else {
-        // Experimental candidate only: no authority to reuse the historical
-        // R1 deferral for Blood without an applicable owner decision.
-        fail problem(.DeferralNotAuthorized, "no explicit seed or applicable durable owner deferral")
+        // The archived Python R1 deferral is not authority for this candidate.
+        fail problem(.SeedRequired, "explicit --policy-seed PATH with non-empty terms is required")
     }
     let path = normalized_path(input)
     let prefix = "policy seed ${label(path)}"
@@ -136,7 +136,7 @@ test "a supplied empty seed is not a deferral" {
 
 test "unpaired surrogates are distinct decoded terms, not replacement characters" {
     let result = validate(r#"{"terms":["�","\ud800","\ud800"]}"#, "seed")?
-    let .Populated(terms) = result else { assert false; return }
+    let terms = resolved_terms(result)
     assert terms.len() == 2
     assert terms[0][0] == 0xd800u32 && terms[1][0] == 0xfffdu32
 }
@@ -148,4 +148,19 @@ test "decoder limits block policy resolution" {
         validate(digits, "seed")?
         assert false
     } catch { e => assert e.fault is .DecoderLimit }
+}
+
+test "nesting limit is unresolved policy, not host recursion" {
+    let nested = ""
+    for _ in 0..16 { nested.push("[") }
+    nested.push("0")
+    for _ in 0..16 { nested.push("]") }
+    try { validate(nested, "synthetic seed")?; assert false }
+    catch { e => assert e.fault is .WrongShape }
+    let over = ""
+    for _ in 0..17 { over.push("[") }
+    try { validate(over, "synthetic seed")?; assert false }
+    catch {
+        e => assert e.fault is .NestingLimit && e.detail == "synthetic seed exceeds JSON nesting limit (16 levels)"
+    }
 }

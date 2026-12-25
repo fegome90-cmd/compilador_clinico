@@ -30,3 +30,17 @@ test "independent linter requires complete ordered fields and source-free unasse
     assert conformance.lint_conformance("FC: unknown [not_assessed] [monitor r]\nTA: 120/80 [present] [monitor r]\n", mode).len() == 1
     assert conformance.lint_conformance("FC: unknown [not_assessed]\nTA: x [present] [lab a] [present] [monitor r [3]]\n", mode).is_empty()
 }
+
+test "portable container depth is sixteen and strings do not count" {
+    let allowed = ""
+    for _ in 0..16 { allowed.push("[") }
+    allowed.push("0")
+    for _ in 0..16 { allowed.push("]") }
+    assert record_json.decode_detailed(allowed)? is .Array
+    let refused = ""
+    for _ in 0..17 { refused.push("[") }
+    try { record_json.decode_detailed(refused)?; assert false }
+    catch { e => assert e is .Depth }
+    let value = record_json.decode_detailed(r#"{"text":"[[[[[[[[[[[[[[[[[[[[{\"quote}"}"#)?
+    assert value is .Object
+}

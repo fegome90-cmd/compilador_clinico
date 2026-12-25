@@ -116,11 +116,8 @@ priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { 
             return emit_error("UNRESOLVED_POLICY: ${e.detail}",2)?
         }
     }
-    // Historical Python D7 approval is not assumed to apply to Blood.
-    let .Populated(terms) = resolved else {
-        return emit_error("UNRESOLVED_POLICY: candidate requires explicitly authorized policy resolution",2)?
-    }
-    let result = pipeline.compile(data, args.mode, terms)
+    // Only the validating policy adapter can construct Resolution.
+    let result = pipeline.compile(data, args.mode, resolved)
     match result.outcome {
         .Internal(reason) => emit_error("clinical-compiler: internal error: $reason",70)?,
         .Blocked(errors) => {

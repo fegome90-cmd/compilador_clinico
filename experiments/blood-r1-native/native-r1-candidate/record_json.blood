@@ -8,6 +8,12 @@ pub enum Value {
 
 pub enum DecodeError { Syntax { at: u64, reason: str }, IntegerLimit { digits: u64 }, Depth, DuplicateMember, NonfiniteConstant }
 
+priv const MAX_CONTAINER_DEPTH: u64 = 16
+
+pub fn nesting_limit_message() -> str {
+    "exceeds JSON nesting limit ($MAX_CONTAINER_DEPTH levels)"
+}
+
 priv fn take(s: str, mut i: u64, c: u8) -> bool {
     if i >= s.len() || s.byte(i) != c { return false }
     i += 1
@@ -90,8 +96,9 @@ priv fn value(s: str, mut i: u64, depth: u64) -> Value fails { DecodeError } {
     }
     let object = take(s, mut i, '{')
     if !object && !take(s, mut i, '[') { return scalar(s, mut i)? }
-    // CPython 3.11 default stack budget in the comparison harness.
-    if depth >= 994 { fail .Depth }
+    // Root container counts as one; reject before entering a seventeenth.
+    // Strings and scalars take their own grammar paths above this check.
+    if depth >= MAX_CONTAINER_DEPTH { fail .Depth }
     let end: u8 = if object { '}' } else { ']' }
     let fields = Map.new<str, Value>()
     let duplicate = false

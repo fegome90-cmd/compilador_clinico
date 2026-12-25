@@ -9,9 +9,9 @@
       "sha256": "a037936786af53be74de17beb4b72edac8f8ae892cb6bbfa870ad9a2c9c7fa08"
     },
     {
-      "bytes": 1788,
+      "bytes": 2329,
       "path": "native-r1-candidate/boundary_tests.blood",
-      "sha256": "26281999f53b93699aac28dd8692659752dad674b119b7ab2c08406fc2dd1a8f"
+      "sha256": "e4f547705d9d9095499c1766310bc2028429645907cf656ab74a80b50c9b7c51"
     },
     {
       "bytes": 7520,
@@ -39,9 +39,9 @@
       "sha256": "4146ef49b835a5b66c7b1bd86f3e8d8b1317fa658ab89b8e60e65fb045f6b8d8"
     },
     {
-      "bytes": 7961,
+      "bytes": 7801,
       "path": "native-r1-candidate/main.blood",
-      "sha256": "e969f2ac5e61220fa6399ee7d56bfec8d47a43cc413ef1a4f330a0e81de8bc80"
+      "sha256": "bdfb8a4808cfb39302b12684ee8b0673a89c1daa3fbccca1ee99460788830873"
     },
     {
       "bytes": 6700,
@@ -54,14 +54,14 @@
       "sha256": "5ed9c3f2af4cd21bc57f002301ae10a6fda876644b1b735d2066f03076f294d7"
     },
     {
-      "bytes": 6549,
+      "bytes": 7671,
       "path": "native-r1-candidate/pipeline.blood",
-      "sha256": "6bf283a1cf5285ad9c5f62c8ba067e150e724fb856ea7e8d9a6aedaf78d5556a"
+      "sha256": "707448556f5bba8946c6febc147130e19fb37bb5c0d9fc5d8dec2fd2233c665b"
     },
     {
-      "bytes": 6224,
+      "bytes": 6855,
       "path": "native-r1-candidate/policy.blood",
-      "sha256": "abf14e72e8a7b92b8c6371a50efe7f24495643afb2119730d5b9167232dd6598"
+      "sha256": "466c0f336c4681967031358894ebb481473666eccc4db4c807bacf91f025b74b"
     },
     {
       "bytes": 734,
@@ -69,9 +69,9 @@
       "sha256": "9bc42abd18a3bdc85385a539d15f447389a49ceab00c23533f57548f9cfe4862"
     },
     {
-      "bytes": 5399,
+      "bytes": 5644,
       "path": "native-r1-candidate/record_json.blood",
-      "sha256": "b44c5f2d4201673ae330e69e5f9938806af7af12814a297da2144d927cc6e244"
+      "sha256": "adec89e1794a882136c326e2835bb8ed510f75fd398f62968a6120c3ac98d16e"
     },
     {
       "bytes": 11507,
