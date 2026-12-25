@@ -1,0 +1,232 @@
+name: Blood source event B-min feasibility (experimental)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  fixture-source-events:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-source-events-min' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      BASE: a0553bece28b0191b1d07253dc53e33edd8b7f06
+      UPSTREAM: f3fc22cb0beab5bef698feaf274a7d472deb61af
+      UPSTREAM_TREE: 1837bf45c5913f4dbf947c8503bcf0dd1540f6aa
+      BLOOD_JOBS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout exact same-repository experiment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify additions-only and frozen original synthetic source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EXPECTED_BASE" = "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --check "$BASE" HEAD
+          git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD
+          test "$(git diff --no-renames --name-only "$BASE" HEAD | wc -l)" = 13
+          while IFS= read -r path; do
+            case "$path" in
+              .github/workflows/blood-r1-source-events-min.yml|engines/blood-r1/source-events-min/*) ;;
+              *) echo "Forbidden path: $path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$BASE" HEAD)
+          PROBE="$GITHUB_WORKSPACE/engines/blood-r1/source-events-min"
+          ROOT="$RUNNER_TEMP/blood-source-events-min"
+          mkdir -m 700 "$ROOT" "$ROOT/evidence"
+          printf 'PROBE=%s\nPROBE_ROOT=%s\n' "$PROBE" "$ROOT" >> "$GITHUB_ENV"
+          cd "$PROBE"
+          cat <<'PINS' | sha256sum -c
+          82e87e0a48e3005537c4a1b5ee988604add55b39941b4b3fb08e5a8a3eb3c84b  fixture/main.blood
+          4c2c84e0ace360f21ea02b5937af3bbaee8747364dd3b5a7ada4482f8014586a  fixture/package.blood
+          44da086372b2ec02560d1b2924d59ef343912330581ec04b96ce50ecab5b6a40  fixture/known-answer.json
+          28398ea14b49b9be0771b92c9637ca78222e273a0786a925ab2f4a2e2f1b8c10  source_events_probe.blood
+          d3e49b3abcd156bd74b05f14bcf5e8ad170328883a55d08d558b96a00e19e8f2  ordered_counter.c
+          2d08a7ba8871c40d7bf0d03c0b924a913a22ffbcaa3eff12ff0c1923f30af030  instrumented-package.blood
+          PINS
+          test "$(git hash-object probe.py)" = 343f909ae6ec495257ea73c0685b70279a814e81
+          test "$(git hash-object safe_extract.py)" = 16359633918d9b9d656ceb2d41b6b78d06bc22cc
+          python3 -B -m unittest -v test_validate
+      - name: Require official-compatible runner compiler and exercise actual ordered C sink
+        run: |
+          set -euo pipefail
+          python3 -c 'import sys,tarfile; assert sys.version_info >= (3,12); assert hasattr(tarfile,"data_filter"); print(sys.version)'
+          CLANG=$(realpath -e "$(command -v clang-18)")
+          CC_BIN=$(realpath -e "$(command -v cc)")
+          "$CLANG" --version | grep -q 'clang version 18\.'
+          LLVM_LIB=""
+          for file in /lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM.so; do
+            if test -f "$file"; then LLVM_LIB=$(realpath -e "$file"); break; fi
+          done
+          test -n "$LLVM_LIB" || { echo "BLOCKED: preinstalled LLVM18 C API absent"; exit 1; }
+          printf 'BLOOD_CC=%s\nLLVM_LIB=%s\n' "$CLANG" "$LLVM_LIB" >> "$GITHUB_ENV"
+          python3 -B "$PROBE/test_sink.py" --cc "$CC_BIN" --counter "$PROBE/ordered_counter.c" --work "$PROBE_ROOT/sink-test"
+      - name: Verify official Blood v0.0.23 archive in fresh runner scratch
+        run: |
+          set -euo pipefail
+          cd "$PROBE_ROOT"
+          curl --fail --silent --show-error --location --retry 1 --connect-timeout 20 --max-time 240 --max-filesize 134322005 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood.tgz
+          python3 -B "$PROBE/safe_extract.py" blood.tgz tools 134322005 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+          test -x tools/blood && test -s tools/std-store/sysroot.k2
+          test "$(sha256sum tools/blood | cut -d' ' -f1)" = 94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654
+          tools/blood -V | grep -F '0.0.23'
+      - name: Actual original fixture type check, native build and all eleven literal cases
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          cp -a "$PROBE/fixture" "$ROOT/original-fixture"
+          mkdir -m 700 "$ROOT/original-home" "$ROOT/baseline-work"
+          export HOME="$ROOT/original-home"
+          export BLOOD_CACHE_DIR="$ROOT/original-cache"
+          export BLOOD_STD_STORE="$ROOT/tools/std-store"
+          BIN="$ROOT/tools/blood"
+          cd "$ROOT/original-fixture"
+          "$BIN" --db "$ROOT/original-db" check
+          "$BIN" --db "$ROOT/original-db" lint
+          "$BIN" --db "$ROOT/original-db" build -o "$ROOT/original-elf"
+          python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          probe = Path(os.environ["PROBE"])
+          root = Path(os.environ["PROBE_ROOT"])
+          sys.path.insert(0,str(probe))
+          from validate import original_inputs, run_case, elf, require
+          _, golden = original_inputs(root/"original-fixture")
+          binary = root/"original-elf"
+          cases = []
+          for i,c in enumerate(golden["cases"]):
+              behavior = run_case(binary,c["argv"],root/"baseline-work")
+              require(behavior == {k:c[k] for k in ("stdout","stderr","exit")},"original fixture case mismatch")
+              cases.append({"case":i,"behavior":behavior})
+          doc = {"status":"ACTUAL_ORIGINAL_FIXTURE_BEHAVIOR_ONLY", "elf_sha256":elf(binary),"cases":cases}
+          (root/"evidence/baseline.json").write_text(json.dumps(doc,indent=2,sort_keys=True)+"\n")
+          print(json.dumps({"actual_original_cases":len(cases)}))
+          PY
+      - name: Checkout immutable public parser and rewrite source for disposable helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anomalyco/blood
+          ref: f3fc22cb0beab5bef698feaf274a7d472deb61af
+          path: .blood-upstream
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build only the fixture source-inventory helper in temporary upstream workspace
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          UP="$GITHUB_WORKSPACE/.blood-upstream"
+          cd "$UP"
+          test "$(git rev-parse HEAD)" = "$UPSTREAM"
+          test "$(git rev-parse HEAD^{tree})" = "$UPSTREAM_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tools/stage-bootstrap-ws.sh)" = 654c60ed8d9e5c983fb3f11ff5f8e24ab923e123
+          test "$(git hash-object tools/bootstrap-members.txt)" = 05d89ec52a58b4f6c3fdfbed6cb7e2ed11bad77d
+          test "$(git hash-object compiler/syntax/surface.blood)" = 09ed14db9c3b7bd36ceaefcee22a214621eea724
+          test "$(git hash-object compiler/rewrite/pass.blood)" = d2466adca8741309740dbf6b39a873186aed1846
+          test "$(git hash-object compiler/rewrite/span_edit.blood)" = 5e6ff8c4917df9a98581d5eedc7c08682cb4dbac
+          test ! -e "$ROOT/helper-source"
+          sh tools/stage-bootstrap-ws.sh "$ROOT/helper-source" "$UP"
+          cd "$ROOT/helper-source"
+          test ! -e compiler/rewrite/source_events_probe.blood
+          cp "$PROBE/source_events_probe.blood" compiler/rewrite/source_events_probe.blood
+          test "$(git hash-object compiler/rewrite/source_events_probe.blood)" = 96981ebf0ce17b95f9ce120e4760fb762998a49f
+          mkdir -m 700 "$ROOT/helper-home"
+          export HOME="$ROOT/helper-home"
+          export BLOOD_CACHE_DIR="$ROOT/helper-cache"
+          export BLOOD_STD_STORE=0
+          export BLOOD_OBJ_CACHE=0
+          export BLOOD_CALLS=off
+          BIN="$ROOT/tools/blood"
+          "$BIN" --db "$ROOT/helper-db" check compiler/rewrite/source_events_probe.blood
+          "$BIN" --db "$ROOT/helper-db" lint compiler/rewrite/source_events_probe.blood
+          /usr/bin/time -v "$BIN" --db "$ROOT/helper-db" build --dev blood.rewrite.b_min_probe_main -o "$ROOT/source-inventory-tool"
+          test -x "$ROOT/source-inventory-tool"
+      - name: Independent original AST spans before exact rewrite and build receipt
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          mkdir -m 700 "$ROOT/instrumented-fixture"
+          "$ROOT/source-inventory-tool" "$ROOT/original-fixture/main.blood" \
+            > "$ROOT/instrumented-fixture/main.blood" 2> "$ROOT/original-inventory.tsv"
+          cp "$PROBE/instrumented-package.blood" "$ROOT/instrumented-fixture/package.blood"
+          cp "$PROBE/ordered_counter.c" "$ROOT/instrumented-fixture/ordered_counter.c"
+          python3 -B "$PROBE/validate.py" prepare --fixture "$ROOT/original-fixture" --inventory "$ROOT/original-inventory.tsv" \
+            --transformed "$ROOT/instrumented-fixture/main.blood" --helper "$ROOT/source-inventory-tool" --compiler "$ROOT/tools/blood" \
+            --counter "$ROOT/instrumented-fixture/ordered_counter.c" --package "$ROOT/instrumented-fixture/package.blood" \
+            --receipt "$ROOT/evidence/prepare.json"
+          DIGEST=$(sha256sum "$ROOT/evidence/prepare.json" | cut -d' ' -f1)
+          echo "PREPARE_SHA=$DIGEST" >> "$GITHUB_ENV"
+      - name: Actual instrumented normal FFI native build and explicit LLVM sink witness
+        run: |
+          set -euo pipefail
+          ROOT="$PROBE_ROOT"
+          mkdir -m 700 "$ROOT/instrumented-home"
+          export HOME="$ROOT/instrumented-home"
+          export BLOOD_CACHE_DIR="$ROOT/instrumented-cache"
+          export BLOOD_STD_STORE="$ROOT/tools/std-store"
+          BIN="$ROOT/tools/blood"
+          cd "$ROOT/instrumented-fixture"
+          "$BIN" --db "$ROOT/instrumented-db" check
+          "$BIN" --db "$ROOT/instrumented-db" lint
+          "$BIN" --db "$ROOT/instrumented-db" build -o "$ROOT/instrumented-elf"
+          "$BIN" --db "$ROOT/instrumented-db" build --emit ir -o "$ROOT/instrumented-ir"
+          python3 -B "$PROBE/validate.py" seal --fixture "$ROOT/original-fixture" --inventory "$ROOT/original-inventory.tsv" \
+            --transformed "$ROOT/instrumented-fixture/main.blood" --helper "$ROOT/source-inventory-tool" --compiler "$BIN" \
+            --counter "$ROOT/instrumented-fixture/ordered_counter.c" --package "$ROOT/instrumented-fixture/package.blood" \
+            --receipt "$ROOT/evidence/prepare.json" --receipt-sha "$PREPARE_SHA" \
+            --original-elf "$ROOT/original-elf" --instrumented-elf "$ROOT/instrumented-elf" \
+            --ir "$ROOT/instrumented-ir" --llvm "$LLVM_LIB" --build-receipt "$ROOT/evidence/build.json"
+          BUILD_SHA=$(sha256sum "$ROOT/evidence/build.json" | cut -d' ' -f1)
+          python3 -B "$PROBE/validate.py" measure --fixture "$ROOT/original-fixture" --inventory "$ROOT/original-inventory.tsv" \
+            --transformed "$ROOT/instrumented-fixture/main.blood" --helper "$ROOT/source-inventory-tool" --compiler "$BIN" \
+            --counter "$ROOT/instrumented-fixture/ordered_counter.c" --package "$ROOT/instrumented-fixture/package.blood" \
+            --receipt "$ROOT/evidence/prepare.json" --receipt-sha "$PREPARE_SHA" \
+            --original-elf "$ROOT/original-elf" --instrumented-elf "$ROOT/instrumented-elf" \
+            --ir "$ROOT/instrumented-ir" --llvm "$LLVM_LIB" --build-receipt "$ROOT/evidence/build.json" \
+            --build-receipt-sha "$BUILD_SHA" --work "$ROOT/ordered-case-work" --report "$ROOT/evidence/measure.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["PROBE_ROOT"])/"evidence"
+          a=json.loads((root/"baseline.json").read_text())
+          b=json.loads((root/"measure.json").read_text())
+          assert a["elf_sha256"]==b["original_elf_sha256"]
+          assert a["cases"]==[{"case":x["case"],"behavior":x["behavior"]} for x in b["observed"]]
+          assert b["source_coverage_gate"]=="BLOCKED_UNVERIFIED_SOURCE_MAPPING"
+          assert b["literal_suite_unions"][-1]["declared_fixture_outcomes"]==15
+          assert b["literal_suite_unions"][-1]["missing"]==["E_B:true"]
+          print("Only synthetic feasibility; no R1 source coverage certification.")
+          PY
+      - name: Verify main project remains unmodified
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          if test -d .blood-upstream/.git; then git -C .blood-upstream diff --exit-code; fi
+          echo "Source coverage gate remains BLOCKED."
+      - name: Retain bounded synthetic JSON reports only, never compiler or transformed code
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-source-events-min
+          path: |
+            ${{ runner.temp }}/blood-source-events-min/evidence/baseline.json
+            ${{ runner.temp }}/blood-source-events-min/evidence/prepare.json
+            ${{ runner.temp }}/blood-source-events-min/evidence/build.json
+            ${{ runner.temp }}/blood-source-events-min/evidence/measure.json
+          if-no-files-found: warn
+          retention-days: 14

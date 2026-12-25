@@ -1,0 +1,45 @@
+namespace short_probe_b
+
+priv fn rhs(value: bool, mut hits: Vec<u8>) -> bool {
+    hits.push(1u8)
+    value
+}
+
+pub fn same_line(a: bool, b: bool, mut hits: Vec<u8>) -> bool {
+    if (a && rhs(b, mut hits)) || rhs(b, mut hits) { true } else { false }
+}
+
+pub fn negate(a: bool) -> bool {
+    if !a { true } else { false }
+}
+
+pub fn choose(n: u8) -> u8 {
+    match n { 0 => 7u8, 1 => 7u8, _ => 9u8 }
+}
+
+pub fn elided(a: bool) -> bool {
+    if a && false { true } else { false }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Process.exit(2) }
+    let a = args[1] == "1"
+    let b = args[2] == "1"
+    if args[0] == "same" {
+        let hits = Vec.new<u8>()
+        let value = if same_line(a, b, mut hits) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}:${hits.len()}\n")?
+    } else if args[0] == "not" {
+        let value = if negate(a) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}\n")?
+    } else if args[0] == "match" {
+        let n = if args[1] == "0" { 0u8 } else if args[1] == "1" { 1u8 } else { 2u8 }
+        std.sys.Stdio.write_out("${choose(n)}\n")?
+    } else if args[0] == "elide" {
+        let value = if elided(a) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}\n")?
+    } else {
+        std.sys.Process.exit(2)
+    }
+}
