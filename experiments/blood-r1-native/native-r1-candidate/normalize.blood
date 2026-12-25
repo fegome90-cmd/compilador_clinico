@@ -1,0 +1,176 @@
+namespace normalization
+
+pub enum Raw { Null, Integer { n: std.bigint.BigInt }, Decimal { n: f64 }, Text { t: Vec<u32> } }
+
+pub struct Fact {
+    pub id: Vec<u32>
+    pub field: str
+    pub raw: Raw
+    pub kind: str
+    pub origin: Vec<u32>
+    pub asserted: Option<str>
+}
+
+fn matches_int(i: std.bigint.BigInt, n: f64) -> bool {
+    let bits = n.to_bits()
+    let exponent = (bits >> 52) & 2047
+    if exponent == 2047 { return false }
+    if exponent < 1023 + 52 {
+        let whole = n.to_i64()
+        return whole.to_f64() == n && std.bigint.BigInt.from_i64(whole) == i
+    }
+    // At this scale every finite binary64 is integral. Expand its exact
+    // significand instead of rounding a potentially much larger integer.
+    let hidden = 1u64 << 52
+    let significand = hidden | (bits & (hidden - 1))
+    let magnitude = std.bigint.BigInt.from_u64(significand).shl(exponent - 1023 - 52)
+    if n < 0.0 { magnitude.neg() == i } else { magnitude == i }
+}
+
+fn same(a: Raw, b: Raw) -> bool {
+    match a {
+        .Null => match b { .Null => true, _ => false },
+        .Integer(i) => match b {
+            .Integer(j) => i == j,
+            .Decimal(n) => matches_int(i, n),
+            _ => false,
+        },
+        .Decimal(n) => match b {
+            .Decimal(m) => m == n,
+            .Integer(i) => matches_int(i, n),
+            _ => false,
+        },
+        .Text(s) => match b { .Text(t) => lossless_text.compare(s, t) is .Equal, _ => false },
+    }
+}
+
+fn order(a: Fact, b: Fact) -> std.Ordering {
+    if a.field != b.field { return a.field.cmp(b.field) }
+    if !(lossless_text.compare(a.id, b.id) is .Equal) { return lossless_text.compare(a.id, b.id) }
+    if !(lossless_text.compare(a.origin, b.origin) is .Equal) { return lossless_text.compare(a.origin, b.origin) }
+    if a.kind != b.kind { return a.kind.cmp(b.kind) }
+    // Conflicts have no representative. Equal numeric values prefer float and negative zero.
+    match a.raw {
+        .Decimal(x) => match b.raw { .Decimal(y) => y.to_bits().cmp(x.to_bits()), _ => .Less },
+        _ => match b.raw { .Decimal(y) => .Greater, _ => .Equal },
+    }
+}
+
+pub fn clinical_id(field: str, ids: Vec<Vec<u32>>) -> str {
+    let escaped = Vec.new<str>()
+    for id in ids { escaped.push(lossless_text.json_ascii(id)) }
+    let refs = std.text.join(escaped, ",")
+    let pre = "[\"$field\",[$refs]]"
+    let digest = std.crypto.sha256(pre)
+    let v = Vec.new<u8>()
+    for i in 0..32 { v.push(digest[i]) }
+    "$field:${std.text.to_hex(v)}"
+}
+
+pub struct CanonicalFact {
+    pub id: str
+    pub field: str
+    pub raw: Raw
+    pub certainty: str
+    pub missingness: str
+    pub kind: str
+    pub origin: Vec<u32>
+    pub refs: Vec<Vec<u32>>
+}
+
+pub struct Diagnostic {
+    pub code: str
+    pub message: str
+    pub path: Option<str>
+}
+
+pub struct StageResult {
+    pub admitted: Vec<CanonicalFact>
+    pub diagnostics: Vec<Diagnostic>
+}
+
+// Only validated, typed R1 observations. Source assertions never assign certainty.
+pub fn normalize(move facts: Vec<Fact>) -> StageResult {
+    facts.sort_by { a, b => order(a, b) }
+    let admitted = Vec.new<CanonicalFact>()
+    let diagnostics = Vec.new<Diagnostic>()
+    let i = 0u64
+    while i < facts.len() {
+        let first = facts[i]
+        let ids = Vec.new<Vec<u32>>()
+        let distinct = Vec.new<u64>()
+        let j = i
+        while j < facts.len() && facts[j].field == first.field {
+            ids.push(facts[j].id.clone())
+            let seen = for k in distinct {
+                if same(facts[k].raw, facts[j].raw) { break true }
+            } else { false }
+            if !seen { distinct.push(j) }
+            j += 1
+        }
+        if distinct.len() > 1 {
+            let displayed = Vec.new<str>()
+            for id in ids { displayed.push(lossless_text.stderr_display(id)) }
+            let names = std.text.join(displayed, ", ")
+            let message = "field_id '${first.field}' carries ${distinct.len()} conflicting equal-authority interpretations ($names) with no disambiguator — R1 never picks"
+            for _ in i..j {
+                diagnostics.push(Diagnostic {
+                    code: "SEMANTIC_AMBIGUITY_BLOCK",
+                    message: message.clone(),
+                    path: .None,
+                })
+            }
+        } else {
+            admitted.push(CanonicalFact {
+                id: clinical_id(first.field, ids),
+                field: first.field.clone(),
+                raw: first.raw.clone(),
+                certainty: "unresolved",
+                missingness: match first.raw { .Null => "missing", _ => "present" },
+                kind: first.kind.clone(),
+                origin: first.origin.clone(),
+                refs: ids,
+            })
+        }
+        i = j
+    }
+    StageResult { admitted: admitted, diagnostics: diagnostics }
+}
+
+test "numeric corroboration preserves precision" {
+    assert same(.Integer(std.bigint.BigInt.from_i64(72)), .Decimal(72.0))
+    assert !same(.Integer(std.bigint.BigInt.from_i64(9007199254740993)), .Decimal(9007199254740992.0))
+    assert !same(.Integer(std.bigint.BigInt.from_i64(9223372036854775807)), .Decimal(9223372036854775808.0))
+    assert !same(.Null, .Text([]))
+}
+
+test "large integer corroboration is exact in either order" {
+    let n = std.bigint.BigInt.one().shl(63)
+    let next = n.add(std.bigint.BigInt.one())
+    assert same(.Integer(n.clone()), .Decimal(9223372036854775808.0))
+    assert same(.Decimal(-9223372036854775808.0), .Integer(n.neg()))
+    assert !same(.Integer(next.clone()), .Decimal(9223372036854775808.0))
+    assert !same(.Decimal(-9223372036854775808.0), .Integer(next.neg()))
+    assert !same(.Integer(n), .Integer(next))
+}
+
+// A closed typed boundary. All source declarations are separate from
+// compiler-assigned certainty and preserved until the complete result.
+pub fn from_contract(f: contract.Fact) -> Fact fails { std.Malformed, std.Overflow } {
+    let raw = match f.raw {
+        .Null => Raw.Null,
+        .Integer(n) => Raw.Integer(std.bigint.BigInt.parse_radix(n, 10)?),
+        .Decimal(n) => Raw.Decimal(n),
+        .Text(s) => Raw.Text(lossless_text.codepoints(s)?),
+    }
+    Fact {
+        id: lossless_text.codepoints(f.id)?, field: f.field.clone(),
+        raw, kind: f.kind.clone(), origin: lossless_text.codepoints(f.origin)?,
+        asserted: f.asserted.clone(),
+    }
+}
+
+test "canonical fact identity: Python-generated SHA-256 of codepoint ordered ids" {
+    let ids = [[97u32], [0xd800u32], [0x1f600u32]]
+    assert clinical_id("FC", ids) == "FC:9d91882d8a69ee1afc0365afc7e780d2113aa2bee59983d27a7733f9a90cdc5d"
+}

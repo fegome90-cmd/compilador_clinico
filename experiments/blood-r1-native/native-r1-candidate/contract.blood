@@ -1,0 +1,116 @@
+namespace contract
+
+// Free text stays in record_json's lossless quoted UTF-16 representation.
+pub enum Raw { Null, Integer(str), Decimal(f64), Text(str) }
+
+pub struct Fact {
+    pub id: str
+    pub field: str
+    pub raw: Raw
+    pub kind: str
+    pub origin: str
+    pub asserted: Option<str>
+}
+
+pub struct Fault {
+    pub code: str = "INPUT_CONTRACT_ERROR"
+    pub message: str
+}
+
+priv fn invalid(message: str) -> Fault { Fault { message: message.clone() } }
+
+// Only used for the ASCII vocabulary of the frozen contract.
+priv fn key(name: str) -> str {
+    let out = "\""
+    for c in name.chars() {
+        out.push("\\u")
+        std.text.push_hex_u64(mut out, c.to_u64(), 4)
+    }
+    out.push("\"")
+    out
+}
+
+priv fn required(fields: Map<str, record_json.Value>, name: str) -> record_json.Value fails { Fault } {
+    let .Some(v) = fields.lookup(key(name)) else { fail invalid("missing required key '$name'") }
+    v
+}
+
+priv fn nonempty(v: record_json.Value, name: str) -> str fails { Fault } {
+    if v is .Text(s) {
+        if s.len() > 2 { return s.clone() }
+    }
+    fail invalid("$name must be a non-empty string")
+}
+
+priv fn certainty(v: record_json.Value) -> str fails { Fault } {
+    let .Text(s) = v else { fail invalid("source_asserted_certainty must be a certainty name") }
+    for name in ["candidate", "unresolved", "likely", "unlikely", "confirmed", "probable", "ambiguous"] {
+        if s == key(name) { return name.clone() }
+    }
+    fail invalid("source_asserted_certainty ${repr(s)} outside the taxonomy")
+}
+
+priv fn raw(v: record_json.Value, field: str) -> Raw fails { Fault } {
+    let kind = match v {
+        .Null => return .Null,
+        .Integer(n) => {
+            if field == "FC" { return .Integer(n.clone()) }
+            "int"
+        },
+        .Decimal(d) => {
+            if field == "FC" {
+                if ((d.to_bits() >> 52) & 2047) == 2047 {
+                    fail Fault { code: "TYPE_ERROR", message: "raw_value for field '$field' must be finite" }
+                }
+                return .Decimal(d)
+            }
+            "float"
+        },
+        .Text(s) => {
+            if field == "TA" { return .Text(s.clone()) }
+            "str"
+        },
+        .Boolean(_) => "bool",
+        .Array(_) => "list",
+        .Object(_) => "dict",
+    }
+    fail Fault { code: "TYPE_ERROR", message: "raw_value of type '$kind' is not admissible for field '$field'" }
+}
+
+pub fn map_record(record: record_json.Value) -> Fact fails { Fault } {
+    let .Object(fields) = record else { fail invalid("record is not an object") }
+    let fact_id = required(fields, "fact_id")?
+    let field_id = required(fields, "field_id")?
+    let provenance = required(fields, "provenance")?
+    let value = required(fields, "raw_value")?
+    let unknown = Vec.new<str>()
+    for k in fields.keys_view() {
+        if k != key("fact_id") && k != key("field_id") && k != key("provenance") &&
+            k != key("raw_value") && k != key("source_asserted_certainty") {
+            unknown.push(repr(k))
+        }
+    }
+    if !unknown.is_empty() {
+        unknown.sort()
+        fail invalid("unknown key ${unknown[0]}")
+    }
+    let id = nonempty(fact_id, "fact_id")?
+    let .Text(f) = field_id else { fail invalid("field_id must be a string") }
+    let field = if f == key("FC") { "FC" } else if f == key("TA") { "TA" }
+        else { fail invalid("field_id ${repr(f)} outside the frozen contract") }
+
+    let .Object(prov) = provenance else { fail invalid("provenance is not an object") }
+    if prov.len() != 2 || !prov.contains(key("source_kind")) || !prov.contains(key("source_ref")) {
+        fail invalid("provenance must declare exactly 'source_kind' and 'source_ref'")
+    }
+    let .Text(s) = required(prov, "source_kind")? else { fail invalid("source_kind must be a string") }
+    let kind = if s == key("monitor") { "monitor" } else if s == key("lab") { "lab" }
+        else if s == key("clinical_note") { "clinical_note" }
+        else { fail invalid("source_kind ${repr(s)} outside the frozen vocabulary") }
+    let origin = nonempty(required(prov, "source_ref")?, "source_ref")?
+    let asserted: Option<str> = match fields.lookup(key("source_asserted_certainty")) {
+        .Some(declared) => .Some(certainty(declared)?),
+        .None => .None,
+    }
+    Fact { id, field, raw: raw(value, field)?, kind, origin, asserted }
+}

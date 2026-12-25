@@ -1,0 +1,142 @@
+namespace lossless_text
+
+// The existing decoder produces quotes with every UTF-16 unit escaped.
+// Keep Python's codepoint semantics at the seam, including isolated
+// surrogates. Only the document encoder may turn a scalar into UTF-8.
+pub fn codepoints(encoded: str) -> Vec<u32> fails { std.Malformed } {
+    if encoded.len() < 2 || !encoded.starts_with("\"") || !encoded.ends_with("\"") ||
+        (encoded.len() - 2) % 6 != 0 {
+        fail std.Malformed { at: 0 }
+    }
+    let units = Vec.new<u16>()
+    let i = 1u64
+    while i + 1 < encoded.len() {
+        if !encoded[i..].starts_with("\\u") { fail std.Malformed { at: i } }
+        let .Some(n) = std.json.decode_hex4(encoded, i+2) else { fail std.Malformed { at: i+2 } }
+        units.push(n.to_u16())
+        i += 6
+    }
+    let out = Vec.new<u32>()
+    let pos = 0u64
+    while pos < units.len() {
+        let n = units[pos]
+        pos += 1
+        if std.utf16.is_high_surrogate(n) && pos < units.len() && std.utf16.is_low_surrogate(units[pos]) {
+            out.push(std.utf16.surrogate_scalar(n, units[pos]))
+            pos += 1
+        } else {
+            out.push(n.to_u32())
+        }
+    }
+    out
+}
+
+pub fn compare(a: Vec<u32>, b: Vec<u32>) -> std.Ordering {
+    let count = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..count {
+        if a[i] != b[i] { return a[i].cmp(b[i]) }
+    }
+    a.len().cmp(b.len())
+}
+
+pub fn contains(a: Vec<u32>, b: Vec<u32>) -> bool {
+    if b.len() == 0 { return true }
+    if b.len() > a.len() { return false }
+    let count = a.len() - b.len() + 1
+    for i in 0..count {
+        let equal = true
+        for j in 0..b.len() {
+            if a[i+j] != b[j] { equal = false; break }
+        }
+        if equal { return true }
+    }
+    false
+}
+
+pub fn to_utf8(points: Vec<u32>) -> str fails { std.Malformed } {
+    let out = ""
+    for i in 0..points.len() {
+        let cp = points[i]
+        if cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) {
+            fail std.Malformed { at: i }
+        }
+        std.text.push_char(mut out, std.text.Char(cp))
+    }
+    out
+}
+
+test "escaped supplementary character and isolated surrogate differ" {
+    let pair = codepoints(r#""\ud83d\ude00""#)?
+    let lone = codepoints(r#""\ud800""#)?
+    assert pair.len() == 1 && pair[0] == 0x1f600u32
+    assert lone.len() == 1 && lone[0] == 0xd800u32
+    assert to_utf8(codepoints(r#""\u00f1""#)?)? == "ñ"
+    try { to_utf8(codepoints(r#""\ud800""#)?)?; assert false }
+    catch { std.Malformed { .. } => assert true }
+    assert compare([0x10000u32], [0xffffu32]) is .Greater
+    assert contains([1u32,2,3,4], [2u32,3])
+    assert !contains([1u32,2,3], [3u32,2])
+}
+
+pub fn from_utf8(value: str) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for cp in value.chars() { out.push(cp.to_u32()) }
+    out
+}
+
+priv fn escape16(mut out: str, cp: u32) {
+    out.push("\\u")
+    std.text.push_hex_u64(mut out, cp.to_u64(), 4)
+}
+
+priv fn units(mut out: str, cp: u32) {
+    if cp <= 65535 { escape16(mut out, cp) }
+    else {
+        let n = cp - 65536
+        escape16(mut out, 55296u32 + n/1024)
+        escape16(mut out, 56320u32 + n%1024)
+    }
+}
+
+pub fn repr(points: Vec<u32>) -> str {
+    let out = "\""
+    for cp in points { units(mut out, cp) }
+    out.push("\"")
+    contract.repr(out)
+}
+
+// Canonical json.dumps(...,ensure_ascii=True,separators=(",",":"))
+// preimage for identity; never used to repair a value for rendering.
+pub fn json_ascii(points: Vec<u32>) -> str {
+    let out = "\""
+    for cp in points {
+        if cp == 34 { out.push("\\\"") }
+        else if cp == 92 { out.push("\\\\") }
+        else if cp == 10 { out.push("\\n") }
+        else if cp == 13 { out.push("\\r") }
+        else if cp == 9 { out.push("\\t") }
+        else if cp == 8 { out.push("\\b") }
+        else if cp == 12 { out.push("\\f") }
+        else if cp >= 32 && cp < 127 { std.text.push_char(mut out, std.text.Char(cp)) }
+        else { units(mut out, cp) }
+    }
+    out.push("\"")
+    out
+}
+
+// CPython's stderr errors=backslashreplace: diagnostic formatting only.
+pub fn stderr_display(points: Vec<u32>) -> str {
+    let out = ""
+    for cp in points {
+        if cp >= 0xd800 && cp <= 0xdfff { escape16(mut out, cp) }
+        else { std.text.push_char(mut out, std.text.Char(cp)) }
+    }
+    out
+}
+
+test "codepoint identity JSON escape rules" {
+    let value = codepoints(r#""\u000a\u0027\u00f1\ud800\ud83d\ude00""#)?
+    assert json_ascii(value) == r#""\n'\u00f1\ud800\ud83d\ude00""#
+    assert stderr_display(codepoints(r#""\u00f1\ud800""#)?) == "ñ\\ud800"
+    assert repr(codepoints(r#""\u0027\ud800""#)?) == "\"'\\ud800\""
+}

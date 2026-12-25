@@ -1,0 +1,110 @@
+{
+  "blood_linux_x86_64_sha256": "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
+  "blood_tag_commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
+  "blood_version": "0.0.23",
+  "files": [
+    {
+      "bytes": 2587,
+      "path": "native-r1-candidate/admit.blood",
+      "sha256": "a037936786af53be74de17beb4b72edac8f8ae892cb6bbfa870ad9a2c9c7fa08"
+    },
+    {
+      "bytes": 1743,
+      "path": "native-r1-candidate/boundary_tests.blood",
+      "sha256": "1c5872e8a50369dfcde5f170fb59fbea2a83324fa1092021c1543e1de5f0ff31"
+    },
+    {
+      "bytes": 7520,
+      "path": "native-r1-candidate/conformance.blood",
+      "sha256": "c3bdf1f1405cda6cc6c1a9f4408af09d198e5ef412fba0fce57c41d2e9839f59"
+    },
+    {
+      "bytes": 11019,
+      "path": "native-r1-candidate/conformance_printable.blood",
+      "sha256": "2011633dea24acf22fdd692e132a1ae166e4b8bb1befca783200fc1066003a80"
+    },
+    {
+      "bytes": 4374,
+      "path": "native-r1-candidate/contract.blood",
+      "sha256": "5a75a4d9266b164981de195d8293bfd9cd6dbed2de30bd9d6b20a9d58f4fd21f"
+    },
+    {
+      "bytes": 1161,
+      "path": "native-r1-candidate/feed.blood",
+      "sha256": "a67c459fdef96d204f522d7e0df4268a06579766aa6f07883737ebc7fa8ddbf8"
+    },
+    {
+      "bytes": 4634,
+      "path": "native-r1-candidate/lossless_text.blood",
+      "sha256": "b8f7a04ac567753812206669b640a393878e825794c69ae04c341be94760c922"
+    },
+    {
+      "bytes": 7961,
+      "path": "native-r1-candidate/main.blood",
+      "sha256": "e969f2ac5e61220fa6399ee7d56bfec8d47a43cc413ef1a4f330a0e81de8bc80"
+    },
+    {
+      "bytes": 6605,
+      "path": "native-r1-candidate/normalize.blood",
+      "sha256": "0c3259452514a13bd5647295d7ef31e73dce570d7cdc0461699bc3f9c1d87062"
+    },
+    {
+      "bytes": 167,
+      "path": "native-r1-candidate/package.blood",
+      "sha256": "5ed9c3f2af4cd21bc57f002301ae10a6fda876644b1b735d2066f03076f294d7"
+    },
+    {
+      "bytes": 6530,
+      "path": "native-r1-candidate/pipeline.blood",
+      "sha256": "54d83eb491135908e522defbb26d80fdcf4c189c3ad57b964943c62000de2ff0"
+    },
+    {
+      "bytes": 6224,
+      "path": "native-r1-candidate/policy.blood",
+      "sha256": "abf14e72e8a7b92b8c6371a50efe7f24495643afb2119730d5b9167232dd6598"
+    },
+    {
+      "bytes": 734,
+      "path": "native-r1-candidate/publish.blood",
+      "sha256": "9bc42abd18a3bdc85385a539d15f447389a49ceab00c23533f57548f9cfe4862"
+    },
+    {
+      "bytes": 5883,
+      "path": "native-r1-candidate/record_json.blood",
+      "sha256": "8a6837413d8241ace055ebe028a55a05431302bd7bf97f145131ffd9c386170e"
+    },
+    {
+      "bytes": 11507,
+      "path": "native-r1-candidate/record_repr.blood",
+      "sha256": "c4c62da0cc8f5b5c068ff44a305915fc470d8d9f8eac9ccd3bde2c70de462be6"
+    },
+    {
+      "bytes": 2062,
+      "path": "native-r1-candidate/render_safety.blood",
+      "sha256": "d3df2e7c4e9a372e24fca7e1a28064dafed9e9aefd78b5eb66d74a61342201f4"
+    },
+    {
+      "bytes": 7655,
+      "path": "native-r1-candidate/renderer.blood",
+      "sha256": "beca35ad063f6fce4484f532e1ef19bfc18b0ed6d9e7409c9bf7d41ec842151d"
+    },
+    {
+      "bytes": 1861,
+      "path": "native-r1-candidate/selection.blood",
+      "sha256": "0732c8148b3c8fa0914c0d6ebc0438e3fb237f9cf8747f08c600f24fdad68c1e"
+    },
+    {
+      "bytes": 19141,
+      "path": "differential_current.py",
+      "sha256": "c59e0a2bb0c5bd3d54e561743df2d28d43b01d3f326eeff05542053cbeebd20d"
+    },
+    {
+      "bytes": 7264,
+      "path": "publication_trace.py",
+      "sha256": "2fc21a573850cfbaacb9e6f32c8c5238f1b1d6c9b8fdf6d694c9bfc1b8ba0c1b"
+    }
+  ],
+  "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
+  "production_source": "36bb1df7096f2e68c3446c0943142d3d2fe90f1f",
+  "status": "EXPERIMENTAL_NOT_VALIDATED"
+}

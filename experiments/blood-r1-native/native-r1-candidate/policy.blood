@@ -1,0 +1,151 @@
+namespace policy_seed
+
+pub enum Resolution {
+    Populated(Vec<Vec<u32>>),
+    ApprovedEmptyByDeferral(str),
+}
+
+@derive(Copy) pub enum Fault {
+    MissingFile, UnreadableFile, MalformedJson, WrongShape,
+    NonStringTerm, EmptyTerm, EmptyTerms, UnrepresentableTerm, DecoderLimit, DeferralNotAuthorized
+}
+
+pub struct Unresolved {
+    pub fault: Fault,
+    pub detail: str,
+}
+
+priv fn problem(fault: Fault, detail: str) -> Unresolved {
+    Unresolved { fault, detail: detail.clone() }
+}
+
+priv fn kind(value: record_json.Value) -> str {
+    match value {
+        .Null => "NoneType",
+        .Array(_) => "list",
+        .Object(_) => "dict",
+        .Integer(_) => "int",
+        .Decimal(_) => "float",
+        .Boolean(_) => "bool",
+        .Text(_) => "str",
+    }
+}
+
+priv fn syntax(prefix: str, text: str, at: u64, reason: str) -> Unresolved {
+    let line = 1u64
+    let column = 1u64
+    for (offset, c) in text.char_indices() {
+        if offset >= at { break }
+        if c == 10 { line += 1; column = 1 } else { column += 1 }
+    }
+    problem(.MalformedJson, "$prefix is not valid JSON: $reason at line $line column $column")
+}
+
+priv fn validate(text: str, prefix: str) -> Resolution fails { Unresolved } {
+    if text.starts_with("﻿") {
+        fail syntax(prefix, text, 0, "Unexpected UTF-8 BOM (decode using utf-8-sig)")
+    }
+    let root = try { record_json.decode_detailed(text)? } catch {
+        record_json.DecodeError.Syntax { at, reason } => fail syntax(prefix, text, at, reason),
+        record_json.DecodeError.DuplicateMember => fail problem(.MalformedJson, "$prefix is not valid JSON: duplicate JSON object member"),
+        record_json.DecodeError.NonfiniteConstant => fail problem(.MalformedJson, "$prefix is not valid JSON: non-finite JSON constant"),
+        record_json.DecodeError.IntegerLimit { digits } => fail problem(.DecoderLimit, record_json.integer_limit_message(digits)),
+        record_json.DecodeError.Depth => fail problem(.DecoderLimit, "RecursionError: maximum recursion depth exceeded while decoding JSON")
+    }
+    let bad = "$prefix must be exactly {'terms': [...]} — a JSON object with the single key 'terms'"
+    let .Object(fields) = root else { fail problem(.WrongShape, bad) }
+    if fields.len() != 1 { fail problem(.WrongShape, bad) }
+    // record_json stores keys as quoted UTF-16 escapes.
+    let .Some(value) = fields.lookup(r#""\u0074\u0065\u0072\u006d\u0073""#) else {
+        fail problem(.WrongShape, bad)
+    }
+    let .Array(items) = value else {
+        fail problem(.WrongShape, "$prefix 'terms' must be a list of strings")
+    }
+    if items.is_empty() {
+        fail problem(.EmptyTerms, "$prefix carries no terms — the empty veto set is only ever an APPROVED-BY-DEFERRAL state citing the durable owner decision (D7); a zero-term seed embodies no recorded owner decision")
+    }
+    let terms = Vec.new<Vec<u32>>()
+    for index in 0..items.len() {
+        let entry = "$prefix term entry $index is"
+        let .Text(raw) = items[index] else {
+            let name = kind(items[index])
+            fail problem(.NonStringTerm, "$entry '$name', not a string")
+        }
+        let term = try { lossless_text.codepoints(raw)? } catch {
+            std.Malformed { .. } => fail problem(.UnrepresentableTerm, "$entry not representable in the decoded-string domain")
+        }
+        if term.is_empty() {
+            fail problem(.EmptyTerm, "$entry the empty string — a vacuous veto match")
+        }
+        let seen = for prev in terms {
+            if lossless_text.compare(prev, term) is .Equal { break true }
+        } else { false }
+        if !seen { terms.push(term) }
+    }
+    terms.sort_by { a, b => lossless_text.compare(a, b) }
+    .Populated(terms)
+}
+
+priv fn label(path: str) -> str {
+    lossless_text.repr(lossless_text.from_utf8(path))
+}
+
+pub fn normalized_path(path: str) -> str {
+    let parts = Vec.new<str>()
+    for part in path.split("/") {
+        if part != "" && part != "." { parts.push(part.clone()) }
+    }
+    let root = if path.starts_with("//") && !path.starts_with("///") { "//" }
+        else if path.starts_with("/") { "/" } else { "" }
+    if root == "" && parts.is_empty() { return "." }
+    let tail = std.text.join(parts, "/")
+    "$root$tail"
+}
+
+pub fn resolve(seed: Option<str>) -> Resolution needs { std.sys.Fs } fails { Unresolved } {
+    let .Some(input) = seed else {
+        // Experimental candidate only: no authority to reuse the historical
+        // R1 deferral for Blood without an applicable owner decision.
+        fail problem(.DeferralNotAuthorized, "no explicit seed or applicable durable owner deferral")
+    }
+    let path = normalized_path(input)
+    let prefix = "policy seed ${label(path)}"
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail problem(.UnreadableFile, "$prefix unreadable: UnicodeDecodeError — UTF-8 text expected"),
+        std.sys.IoError { kind, .. } => {
+            let name = match kind {
+                .NotFound => fail problem(.MissingFile, "$prefix not found — no seed and no durable owner decision present"),
+                .IsDir => "IsADirectoryError",
+                .Denied => "PermissionError",
+                .NotDir => "NotADirectoryError",
+                _ => "OSError",
+            }
+            fail problem(.UnreadableFile, "$prefix unreadable: $name — UTF-8 text expected")
+        }
+    }
+    validate(text.replace("\r\n", "\n").replace("\r", "\n"), prefix)?
+}
+
+test "a supplied empty seed is not a deferral" {
+    try {
+        validate(r#"{"terms":[]}"#, "seed")?
+        assert false
+    } catch { e => assert e.fault is .EmptyTerms }
+}
+
+test "unpaired surrogates are distinct decoded terms, not replacement characters" {
+    let result = validate(r#"{"terms":["�","\ud800","\ud800"]}"#, "seed")?
+    let .Populated(terms) = result else { assert false; return }
+    assert terms.len() == 2
+    assert terms[0][0] == 0xd800u32 && terms[1][0] == 0xfffdu32
+}
+
+test "decoder limits block policy resolution" {
+    let digits = ""
+    for _ in 0..4301 { digits.push("9") }
+    try {
+        validate(digits, "seed")?
+        assert false
+    } catch { e => assert e.fault is .DecoderLimit }
+}

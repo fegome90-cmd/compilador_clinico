@@ -1,0 +1,60 @@
+namespace render_safety
+
+// Mode-specific terminal suffix, equivalent to the Python candidate's
+// alternate suffix check. No escaping, rewriting or restriction on benign
+// brackets in the glyph or reference. Caller checks line breakers first.
+priv fn whitespace(c: u32) -> bool {
+    (9 <= c && c <= 13) || (28 <= c && c <= 32) ||
+        c == 133 || c == 160 || c == 0x1680 ||
+        (0x2000 <= c && c <= 0x200a) || c == 0x2028 ||
+        c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+priv fn valid_kind(s: str) -> bool {
+    if s.is_empty() { return false }
+    for c in s.chars() { if whitespace(c) { return false } }
+    true
+}
+
+pub fn finite(n: f64) -> bool {
+    ((n.to_bits() >> 52) & 2047) != 2047
+}
+
+pub fn ambiguous_source_ref(reference: str) -> bool {
+    let text = " $reference]"
+    let end = text.len() - 1
+    for i in 0..end {
+        if text.byte(i) != ' ' || text.byte(i+1) != '[' { continue }
+        let start = i + 2
+        let j = start
+        while j < end {
+            let b = text.byte(j)
+            if b != '_' && (b < 'a' || b > 'z') { break }
+            j += 1
+        }
+        if j == start || text.byte(j) != ']' { continue }
+        if j == end { return true }
+        if !text[j+1..].starts_with(" [") { continue }
+        let k = j + 3
+        let space = k
+        while space < end && text.byte(space) != ' ' && text.byte(space) != ']' {
+            space += 1
+        }
+        if space < end && text.byte(space) == ' ' && valid_kind(text[k..space]) {
+            return true
+        }
+    }
+    false
+}
+
+test "alternate terminal provenance is rejected without banning brackets" {
+    assert ambiguous_source_ref("source] [present] [lab fake")
+    assert ambiguous_source_ref("[present] [lab fake")
+    assert ambiguous_source_ref("source [not_assessed")
+    assert !ambiguous_source_ref("source [3]")
+    assert !ambiguous_source_ref("source [present]")
+    assert !ambiguous_source_ref("nota-ñ (rev 2)")
+    assert !finite(std.f64.INFINITY)
+    assert !finite(std.f64.NAN)
+    assert finite(-0.0)
+}

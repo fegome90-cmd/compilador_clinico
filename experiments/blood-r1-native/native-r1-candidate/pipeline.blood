@@ -1,0 +1,147 @@
+namespace pipeline
+
+pub struct Declaration {
+    pub id: Vec<u32>
+    pub source_asserted: str
+}
+
+pub enum Outcome {
+    Compiled(str),
+    Blocked(Vec<normalization.Diagnostic>),
+    Internal(str)
+}
+
+pub struct Result {
+    pub outcome: Outcome
+    pub source_assertions: Vec<Declaration>
+}
+
+priv fn fault(code: str, message: str) -> normalization.Diagnostic {
+    normalization.Diagnostic { code: code.clone(), message: message.clone(), path: .None }
+}
+
+priv fn internal(message: str) -> Result {
+    Result { outcome: .Internal(message.clone()), source_assertions: [] }
+}
+
+pub fn exit_code(diagnostics: Vec<normalization.Diagnostic>) -> u8 {
+    let code = 70u8
+    for d in diagnostics {
+        let n = match d.code {
+            "INPUT_CONTRACT_ERROR" => 3u8,
+            "TYPE_ERROR" => 4u8,
+            "SEMANTIC_AMBIGUITY_BLOCK" => 5u8,
+            "POLICY_VIOLATION" => 6u8,
+            "PROVENANCE_ERROR" => 7u8,
+            "DOCUMENT_SELECTION_ERROR" => 8u8,
+            "RENDER_ERROR" => 9u8,
+            "LINT_FAILURE" => 10u8,
+            _ => 70u8,
+        }
+        if n < code { code = n }
+    }
+    code
+}
+
+// The caller may pass only an explicit, structurally resolved policy.
+// Stages are native in one process; no parsing of intermediate TSV/JSON
+// and no Python oracle in the executable.
+pub fn compile(data: [u8], mode: str, terms: Vec<Vec<u32>>) -> Result {
+    let errors = Vec.new<normalization.Diagnostic>()
+    let lines = try { feed.read_lines(data)? } catch {
+        std.Malformed { .. } => {
+            errors.push(fault("INPUT_CONTRACT_ERROR", "bytes are not valid UTF-8"))
+            Vec.new<feed.Line>()
+        }
+    }
+    let facts = Vec.new<normalization.Fact>()
+    for line in lines {
+        let object = try { record_json.decode_detailed(line.text)? } catch {
+            record_json.DecodeError.Syntax { .. } => {
+                errors.push(fault("INPUT_CONTRACT_ERROR", "line ${line.number} is not valid JSON")); continue
+            },
+            record_json.DecodeError.DuplicateMember => {
+                errors.push(fault("INPUT_CONTRACT_ERROR", "line ${line.number} is not valid JSON: duplicate JSON object member")); continue
+            },
+            record_json.DecodeError.NonfiniteConstant => {
+                errors.push(fault("INPUT_CONTRACT_ERROR", "line ${line.number} is not valid JSON: non-finite JSON constant")); continue
+            },
+            record_json.DecodeError.IntegerLimit { digits } => return internal(record_json.integer_limit_message(digits)),
+            record_json.DecodeError.Depth => return internal("RecursionError: maximum recursion depth exceeded while decoding JSON"),
+        }
+        let validated = try { contract.map_record(object)? } catch {
+            e => { errors.push(fault(e.code, e.message)); continue }
+        }
+        let typed = try { normalization.from_contract(validated)? } catch {
+            _ => return internal("ValueError: contract value cannot enter native typed representation")
+        }
+        facts.push(typed)
+    }
+    // The native adapter's output already has the closed, enforced
+    // contract: invalid raw types cannot be constructed from a record.
+    let declarations = Vec.new<Declaration>()
+    let ids = Vec.new<Vec<u32>>()
+    for fact in facts {
+        ids.push(fact.id.clone())
+        if fact.asserted is .Some(known) {
+            declarations.push(Declaration { id: fact.id.clone(), source_asserted: known.clone() })
+        }
+    }
+    declarations.sort_by { a, b =>
+        lossless_text.compare(a.id, b.id).then(a.source_asserted.cmp(b.source_asserted))
+    }
+    let normalized = normalization.normalize(move facts)
+    for d in normalized.diagnostics { errors.push(d.clone()) }
+    let admissible = Vec.new<normalization.CanonicalFact>()
+    let refs = Vec.new<str>()
+    for fact in normalized.admitted {
+        let p: Option<Vec<u32>> = match fact.raw { .Text(t) => .Some(t.clone()), _ => .None }
+        let veto = admissibility.check_fact(fact.id, p, fact.refs, terms, ids)
+        if veto.is_empty() {
+            refs.push(fact.id.clone())
+            admissible.push(fact.clone())
+        } else {
+            for d in veto { errors.push(d.clone()) }
+        }
+    }
+    let selected = selection.select(selection.CanonicalRefs { ids: refs }, mode)
+    match selected {
+        .Rejected(issues) => {
+            for d in issues { errors.push(fault(d.code,d.message)) }
+            Result { outcome: .Blocked(errors), source_assertions: declarations }
+        },
+        .Selected(document) => {
+            if !errors.is_empty() {
+                return Result { outcome: .Blocked(errors), source_assertions: declarations }
+            }
+            let result = native_renderer.render(document, admissible)
+            match result {
+                .Rejected(issues) => Result { outcome: .Blocked(issues), source_assertions: declarations },
+                .Internal(reason) => Result { outcome: .Internal(reason), source_assertions: declarations },
+                .Rendered(text) => {
+                    let lint = conformance.lint_conformance(text, mode)
+                    let result = if lint.is_empty() {
+                        Outcome.Compiled(text)
+                    } else {
+                        for d in lint { errors.push(fault("LINT_FAILURE", d)) }
+                        Outcome.Blocked(errors)
+                    }
+                    Result { outcome: result, source_assertions: declarations }
+                },
+            }
+        },
+    }
+}
+
+test "end to end typed path, explicit synthetic policy, no document on veto" {
+    let data = r#"{"fact_id":"s1","field_id":"FC","raw_value":72,"provenance":{"source_kind":"monitor","source_ref":"synthetic-r"}}"#
+    let mode = "NURSING_RECORD_TELEGRAPHIC"
+    let result = compile(data, mode, [lossless_text.from_utf8("nonmatching-synthetic")])
+    let .Compiled(text) = result.outcome else { assert false; return }
+    assert text == "FC: 72 [present] [monitor synthetic-r]\nTA: unknown [not_assessed]\n"
+    let data2 = r#"{"fact_id":"s2","field_id":"TA","raw_value":"veto-synthetic","provenance":{"source_kind":"clinical_note","source_ref":"synthetic-r"},"source_asserted_certainty":"confirmed"}"#
+    let denied = compile(data2, mode, [lossless_text.from_utf8("veto")])
+    let .Blocked(errors) = denied.outcome else { assert false; return }
+    assert exit_code(errors) == 6u8
+    assert denied.source_assertions.len() == 1 && denied.source_assertions[0].source_asserted == "confirmed"
+}

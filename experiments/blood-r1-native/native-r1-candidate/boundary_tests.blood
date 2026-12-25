@@ -1,0 +1,32 @@
+namespace boundary_tests
+
+test "decoded duplicate object names and non-JSON constants rejected" {
+    try {
+        record_json.decode(r#"{"x":1,"\u0078":2}"#)?
+        assert false
+    } catch { e => assert e is .DuplicateMember }
+    try {
+        record_json.decode(r#"{"a":{"x":1,"x":2}}"#)?
+        assert false
+    } catch { e => assert e is .DuplicateMember }
+    for input in ["NaN", "Infinity", "-Infinity"] {
+        try { record_json.decode(input)?; assert false }
+        catch { e => assert e is .NonfiniteConstant }
+    }
+}
+
+test "contract overflow to binary64 infinity is not admitted" {
+    let value = record_json.decode(r#"{"fact_id":"s","field_id":"FC","raw_value":1e999,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?
+    try { contract.map_record(value)?; assert false }
+    catch { e => assert e.code == "TYPE_ERROR" && e.message == "raw_value for field 'FC' must be finite" }
+    let finite = contract.map_record(record_json.decode(r#"{"fact_id":"s","field_id":"FC","raw_value":-0.0,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?)?
+    assert finite.raw is .Decimal
+}
+
+test "independent linter requires complete ordered fields and source-free unassessed line" {
+    let mode = "NURSING_RECORD_TELEGRAPHIC"
+    assert conformance.lint_conformance("FC: 72 [present] [monitor r]\n", mode).len() == 1
+    assert conformance.lint_conformance("TA: unknown [not_assessed]\nFC: 72 [present] [monitor r]\n", mode).len() == 1
+    assert conformance.lint_conformance("FC: unknown [not_assessed] [monitor r]\nTA: 120/80 [present] [monitor r]\n", mode).len() == 1
+    assert conformance.lint_conformance("FC: unknown [not_assessed]\nTA: x [present] [lab a] [present] [monitor r [3]]\n", mode).is_empty()
+}

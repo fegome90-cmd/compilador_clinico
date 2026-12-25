@@ -1,0 +1,140 @@
+name: Experimental Blood R1 native parity
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  native-parity:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-native-parity' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    env:
+      PYTHON_VERSION: "${{ matrix.python }}"
+      ORIGINAL_ORACLE: d46de752c3227d4aaa6c6a09c53c9d614f8822a2
+      HARDENED_ORACLE: 36bb1df7096f2e68c3446c0943142d3d2fe90f1f
+      BLOOD_PACKAGE: experiments/blood-r1-native/native-r1-candidate
+    steps:
+      - name: Checkout exact trusted experimental head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify scope and pin both reference trees
+        env:
+          EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$HARDENED_ORACLE" HEAD
+          git merge-base --is-ancestor "$ORIGINAL_ORACLE" "$HARDENED_ORACLE"
+          git diff --check "$HARDENED_ORACLE" HEAD
+          while IFS= read -r path; do
+            case "$path" in
+              experiments/blood-r1-native/*|.github/workflows/blood-r1-experimental.yml) ;;
+              *) printf 'Forbidden change: %s\n' "$path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$HARDENED_ORACLE" HEAD)
+          mkdir -p "$RUNNER_TEMP/oracle-original" "$RUNNER_TEMP/oracle-hardened"
+          git archive "$ORIGINAL_ORACLE" src | tar -x -C "$RUNNER_TEMP/oracle-original"
+          git archive "$HARDENED_ORACLE" src | tar -x -C "$RUNNER_TEMP/oracle-hardened"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json
+          root = Path("experiments/blood-r1-native")
+          data = json.loads((root / "source-manifest.json").read_text())
+          files = sorted(str(p.relative_to(root)) for p in (root / "native-r1-candidate").glob("*.blood"))
+          files += ["differential_current.py", "publication_trace.py"]
+          assert set(files) == {item["path"] for item in data["files"]}
+          for item in data["files"]:
+              b = (root / item["path"]).read_bytes()
+              assert len(b) == item["bytes"] and hashlib.sha256(b).hexdigest() == item["sha256"], item["path"]
+          print("EXPERIMENT_SOURCE_INTEGRITY", len(files), "PASS")
+          PY
+
+      - name: Set up exact pinned uv action for matrix interpreter
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "${{ matrix.python }}"
+          enable-cache: false
+
+      - name: Materialize managed Python (stdlib only) and verify preinstalled clang
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -c 'import sys, os; assert ".".join(map(str,sys.version_info[:2])) == os.environ["PYTHON_VERSION"]; print(sys.version)'
+          CLANG_BIN=$(command -v clang-18)
+          "$CLANG_BIN" --version
+          printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
+
+      - name: Fetch official pinned Blood 0.0.23
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Blood check
+        working-directory: experiments/blood-r1-native/native-r1-candidate
+        run: blood check
+
+      - name: Blood test
+        working-directory: experiments/blood-r1-native/native-r1-candidate
+        run: blood test
+
+      - name: Blood lint
+        working-directory: experiments/blood-r1-native/native-r1-candidate
+        run: blood lint
+
+      - name: Build native ELF
+        id: build
+        working-directory: experiments/blood-r1-native/native-r1-candidate
+        run: |
+          set -euo pipefail
+          blood build -o "$RUNNER_TEMP/clinical-r1-blood"
+          test -x "$RUNNER_TEMP/clinical-r1-blood"
+          file "$RUNNER_TEMP/clinical-r1-blood"
+          mkdir -p "$RUNNER_TEMP/blood-r1-evidence"
+          sha256sum "$RUNNER_TEMP/clinical-r1-blood" > "$RUNNER_TEMP/blood-r1-evidence/binary.sha256"
+
+      - name: Native differential gate (strict bytes, exit, files)
+        id: differential
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B experiments/blood-r1-native/differential_current.py \
+            --official "$RUNNER_TEMP/oracle-original" \
+            --experimental "$RUNNER_TEMP/oracle-hardened" \
+            --candidate "$RUNNER_TEMP/clinical-r1-blood" \
+            --compare experimental \
+            --report "$RUNNER_TEMP/blood-r1-evidence/differential.json"
+
+      - name: Native publication syscall and injected failure gate
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.python == '3.12' }}
+        run: |
+          set -euo pipefail
+          command -v strace
+          "$PYTHON_BIN" -B experiments/blood-r1-native/publication_trace.py --candidate "$RUNNER_TEMP/clinical-r1-blood" | tee "$RUNNER_TEMP/blood-r1-evidence/publication.json"
+
+      - name: Preserve synthetic evidence even if parity or faults fail
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-native-python-${{ matrix.python }}
+          path: ${{ runner.temp }}/blood-r1-evidence/
+          if-no-files-found: error
+          retention-days: 14
