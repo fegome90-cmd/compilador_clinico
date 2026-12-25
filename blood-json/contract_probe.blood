@@ -1,0 +1,26 @@
+namespace contract_probe
+
+// Differential test transport only. Quoted text has no literal line breaks.
+priv fn evaluate(v: record_json.Value) -> str {
+    try {
+        let f = contract.map_record(v)?
+        let declared = match f.asserted { .Some(name) => name.clone(), .None => "" }
+        let raw = match f.raw {
+            .Null => "N",
+            .Text(s) => "S$s",
+            .Integer(n) => "I$n",
+            .Decimal(d) => "D${d.to_bits()}",
+        }
+        "OK\n${f.id}\n${f.field}\n${f.kind}\n${f.origin}\n$declared\n$raw\n"
+    } catch {
+        fault => "${fault.code}\n${fault.message}\n",
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, record_json.Problem } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { fail std.Malformed { at: 0 } }
+        std.sys.Stdio.write_out(evaluate(record_json.decode(args[0])?))?
+    }
+}
