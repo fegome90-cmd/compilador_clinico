@@ -5,14 +5,13 @@ also be replayed in a stdlib-only checkout. No real records or network.
 """
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import clinical_compiler
-
 from clinical_compiler.adapters.contract import map_record
 from clinical_compiler.core.diagnostics import DiagnosticCode
 from clinical_compiler.core.ir import (
@@ -22,7 +21,12 @@ from clinical_compiler.core.ir import (
     DocumentIR,
     SourceFactIR,
 )
-from clinical_compiler.core.types import Certainty, ClinicalValue, Missingness, Provenance
+from clinical_compiler.core.types import (
+    Certainty,
+    ClinicalValue,
+    Missingness,
+    Provenance,
+)
 from clinical_compiler.linter.conformance import lint_conformance
 from clinical_compiler.passes.input_validation import run_input_validation
 from clinical_compiler.renderers.deterministic import render_document
