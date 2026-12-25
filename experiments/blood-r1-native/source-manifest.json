@@ -34,9 +34,9 @@
       "sha256": "fa21b4ae5988fc883bf440cc7ac251e9cf73e491d7f258ee4dcaee3f546d4906"
     },
     {
-      "bytes": 4625,
+      "bytes": 4643,
       "path": "native-r1-candidate/lossless_text.blood",
-      "sha256": "94418fe34a814b49f8a232002db9aa1c477797cd9d26d0c9b758e585e55a46be"
+      "sha256": "d4988b7008f7b64570f28d5bd465dfe77f5b95730863ceaa344619719ae6624b"
     },
     {
       "bytes": 7961,
@@ -84,9 +84,9 @@
       "sha256": "d3df2e7c4e9a372e24fca7e1a28064dafed9e9aefd78b5eb66d74a61342201f4"
     },
     {
-      "bytes": 7646,
+      "bytes": 7664,
       "path": "native-r1-candidate/renderer.blood",
-      "sha256": "985775eef33872cf379b122708cb90de8a3a158513332bf63c8d936ae7ab9392"
+      "sha256": "4b3e0798aa7d344c81266c9e1d69763fe5f2a205c984eb75a771369471042fe1"
     },
     {
       "bytes": 1861,
