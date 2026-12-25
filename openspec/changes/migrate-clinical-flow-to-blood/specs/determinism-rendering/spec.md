@@ -8,7 +8,13 @@ Blood SHALL sort by codepoint (field_id, clinical_fact_id), preserve numeric gly
 
 - GIVEN permutations of the same admissible fact set including integer and binary64 values
 - WHEN each document is compared without normalization
-- THEN all bytes including final line endings match the Python golden
+- THEN canonical facts, provenance, source references, conflict messages, diagnostics and rendered bytes are invariant and match Python
+
+#### Scenario: Fresh process stability
+
+- GIVEN a fixture with committed golden bytes and SHA-256
+- WHEN each implementation compiles it in two independent clean processes
+- THEN every document and digest MUST match the committed bytes and hash including final line endings
 
 #### Scenario: Invalid render
 

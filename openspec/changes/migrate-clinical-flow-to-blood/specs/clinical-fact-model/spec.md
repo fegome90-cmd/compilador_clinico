@@ -12,6 +12,6 @@ Blood SHALL preserve immutable source references, a single canonical authority p
 
 #### Scenario: Missingness
 
-- GIVEN assessed absence and an unassessed value
+- GIVEN separate cases for MISSING, NOT_APPLICABLE, UNKNOWN and NOT_ASSESSED
 - WHEN the canonical model is inspected
-- THEN MISSING and NOT_ASSESSED remain distinct even if rendering collapses other states
+- THEN all four states and their reference lineage remain distinguishable even when displayed values coincide

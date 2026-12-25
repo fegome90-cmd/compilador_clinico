@@ -28,6 +28,8 @@ and phase0-verification. These proposed deltas do not replace current specs.
 ## Impact and rollback
 
 A divergent diagnostic or partial write could conceal a clinical rejection.
+Zero write attempts applies to rejection before publication, not an I/O
+failure during delivery. A replaced file may survive a directory sync error.
 Keep the candidate disconnected. Stop on any unexplained difference; discard
 unpublished output, quarantine the affected candidate and keep the existing
 Python entry point. Withdraw the proposal or seek a separately reviewed
@@ -52,4 +54,7 @@ Draft only. Follow openspec/config.yaml and the current phase0-verification
 gate, not archived permissions. Require matching OpenSpec and shared Engram
 copies, a validation receipt and a separate durable owner record verified by
 a reviewer other than the executor. This proposal is none of those records.
+The design lists unresolved corpus independence, baseline and inventory
+mapping, documentation, interface and D7 applicability. Resolve those
+dependencies before activation, without preselecting the PHASE_0 decisions.
 No execution, including PHASE_0, follows from publication.
