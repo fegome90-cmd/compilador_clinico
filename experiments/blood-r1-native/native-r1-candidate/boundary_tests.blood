@@ -2,24 +2,24 @@ namespace boundary_tests
 
 test "decoded duplicate object names and non-JSON constants rejected" {
     try {
-        record_json.decode(r#"{"x":1,"\u0078":2}"#)?
+        record_json.decode_detailed(r#"{"x":1,"\u0078":2}"#)?
         assert false
     } catch { e => assert e is .DuplicateMember }
     try {
-        record_json.decode(r#"{"a":{"x":1,"x":2}}"#)?
+        record_json.decode_detailed(r#"{"a":{"x":1,"x":2}}"#)?
         assert false
     } catch { e => assert e is .DuplicateMember }
     for input in ["NaN", "Infinity", "-Infinity"] {
-        try { record_json.decode(input)?; assert false }
+        try { record_json.decode_detailed(input)?; assert false }
         catch { e => assert e is .NonfiniteConstant }
     }
 }
 
 test "contract overflow to binary64 infinity is not admitted" {
-    let value = record_json.decode(r#"{"fact_id":"s","field_id":"FC","raw_value":1e999,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?
+    let value = record_json.decode_detailed(r#"{"fact_id":"s","field_id":"FC","raw_value":1e999,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?
     try { contract.map_record(value)?; assert false }
     catch { e => assert e.code == "TYPE_ERROR" && e.message == "raw_value for field 'FC' must be finite" }
-    let finite = contract.map_record(record_json.decode(r#"{"fact_id":"s","field_id":"FC","raw_value":-0.0,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?)?
+    let finite = contract.map_record(record_json.decode_detailed(r#"{"fact_id":"s","field_id":"FC","raw_value":-0.0,"provenance":{"source_kind":"monitor","source_ref":"r"}}"#)?)?
     assert finite.raw is .Decimal
 }
 

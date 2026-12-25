@@ -156,7 +156,7 @@ test "large integer corroboration is exact in either order" {
 
 // A closed typed boundary. All source declarations are separate from
 // compiler-assigned certainty and preserved until the complete result.
-pub fn from_contract(f: contract.Fact) -> Fact fails { std.Malformed, std.Overflow } {
+pub fn from_contract(f: contract.Fact) -> Fact fails { std.Malformed } {
     let raw = match f.raw {
         .Null => Raw.Null,
         .Integer(n) => Raw.Integer(std.bigint.BigInt.parse_radix(n, 10)?),

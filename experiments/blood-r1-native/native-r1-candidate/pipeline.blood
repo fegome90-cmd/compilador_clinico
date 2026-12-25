@@ -73,7 +73,7 @@ pub fn compile(data: [u8], mode: str, terms: Vec<Vec<u32>>) -> Result {
             e => { errors.push(fault(e.code, e.message)); continue }
         }
         let typed = try { normalization.from_contract(validated)? } catch {
-            _ => return internal("ValueError: contract value cannot enter native typed representation")
+            std.Malformed { .. } => return internal("ValueError: contract value cannot enter native typed representation")
         }
         facts.push(typed)
     }

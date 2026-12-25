@@ -6,8 +6,6 @@ pub enum Value {
     Array(Vec<Value>), Object(Map<str, Value>)
 }
 
-@derive(Copy) pub enum Problem { Syntax, IntegerLimit, Depth, DuplicateMember, NonfiniteConstant }
-
 pub enum DecodeError { Syntax { at: u64, reason: str }, IntegerLimit { digits: u64 }, Depth, DuplicateMember, NonfiniteConstant }
 
 priv fn take(s: str, mut i: u64, c: u8) -> bool {
@@ -130,16 +128,6 @@ pub fn decode_detailed(s: str) -> Value fails { DecodeError } {
     i = std.json.skip_ws(s, i)
     if i != s.len() { fail DecodeError.Syntax { at: i, reason: "Extra data" } }
     result
-}
-
-pub fn decode(s: str) -> Value fails { Problem } {
-    try { decode_detailed(s)? } catch {
-        DecodeError.Syntax { .. } => fail .Syntax,
-        DecodeError.IntegerLimit { .. } => fail .IntegerLimit,
-        DecodeError.Depth => fail .Depth,
-        DecodeError.DuplicateMember => fail .DuplicateMember,
-        DecodeError.NonfiniteConstant => fail .NonfiniteConstant,
-    }
 }
 
 pub fn integer_limit_message(digits: u64) -> str {

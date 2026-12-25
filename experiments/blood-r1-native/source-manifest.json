@@ -9,9 +9,9 @@
       "sha256": "a037936786af53be74de17beb4b72edac8f8ae892cb6bbfa870ad9a2c9c7fa08"
     },
     {
-      "bytes": 1743,
+      "bytes": 1788,
       "path": "native-r1-candidate/boundary_tests.blood",
-      "sha256": "1c5872e8a50369dfcde5f170fb59fbea2a83324fa1092021c1543e1de5f0ff31"
+      "sha256": "26281999f53b93699aac28dd8692659752dad674b119b7ab2c08406fc2dd1a8f"
     },
     {
       "bytes": 7520,
@@ -34,9 +34,9 @@
       "sha256": "fa21b4ae5988fc883bf440cc7ac251e9cf73e491d7f258ee4dcaee3f546d4906"
     },
     {
-      "bytes": 4643,
+      "bytes": 4635,
       "path": "native-r1-candidate/lossless_text.blood",
-      "sha256": "d4988b7008f7b64570f28d5bd465dfe77f5b95730863ceaa344619719ae6624b"
+      "sha256": "4146ef49b835a5b66c7b1bd86f3e8d8b1317fa658ab89b8e60e65fb045f6b8d8"
     },
     {
       "bytes": 7961,
@@ -44,9 +44,9 @@
       "sha256": "e969f2ac5e61220fa6399ee7d56bfec8d47a43cc413ef1a4f330a0e81de8bc80"
     },
     {
-      "bytes": 6714,
+      "bytes": 6700,
       "path": "native-r1-candidate/normalize.blood",
-      "sha256": "21fc631b1a402a471dbe9b3eba58b24e95cee4cc8552c8f5698908147020734a"
+      "sha256": "3ed63d3ae838faccf5123068b0d15a90d73a72bef504e367c16e7113775f17ae"
     },
     {
       "bytes": 167,
@@ -54,9 +54,9 @@
       "sha256": "5ed9c3f2af4cd21bc57f002301ae10a6fda876644b1b735d2066f03076f294d7"
     },
     {
-      "bytes": 6530,
+      "bytes": 6549,
       "path": "native-r1-candidate/pipeline.blood",
-      "sha256": "54d83eb491135908e522defbb26d80fdcf4c189c3ad57b964943c62000de2ff0"
+      "sha256": "6bf283a1cf5285ad9c5f62c8ba067e150e724fb856ea7e8d9a6aedaf78d5556a"
     },
     {
       "bytes": 6224,
@@ -69,9 +69,9 @@
       "sha256": "9bc42abd18a3bdc85385a539d15f447389a49ceab00c23533f57548f9cfe4862"
     },
     {
-      "bytes": 5883,
+      "bytes": 5399,
       "path": "native-r1-candidate/record_json.blood",
-      "sha256": "8a6837413d8241ace055ebe028a55a05431302bd7bf97f145131ffd9c386170e"
+      "sha256": "b44c5f2d4201673ae330e69e5f9938806af7af12814a297da2144d927cc6e244"
     },
     {
       "bytes": 11507,
