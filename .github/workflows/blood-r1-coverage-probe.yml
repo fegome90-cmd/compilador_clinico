@@ -1,0 +1,232 @@
+name: Blood R1 coverage diagnostic (preactivation)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  native-coverage-probe:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/blood-r1-promotion-probe' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      BASE: a0553bece28b0191b1d07253dc53e33edd8b7f06
+    steps:
+      - name: Checkout exact trusted diagnostic head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify additions-only scope and establish current job identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --check "$BASE" HEAD
+          git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD
+          test "$(git diff --no-renames --name-only "$BASE" HEAD | wc -l)" = 14
+          while IFS= read -r path; do
+            case "$path" in
+              engines/blood-r1/coverage-probe/*|engines/blood-r1/promotion_trial.py|engines/blood-r1/test_promotion_trial.py|.github/workflows/blood-r1-coverage-probe.yml) ;;
+              *) printf 'Forbidden change: %s\n' "$path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$BASE" HEAD)
+          mkdir -m 700 "$RUNNER_TEMP/r1-coverage-evidence"
+          NONCE=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          printf 'R1_COV_REVIEWED_HEAD=%s\nR1_COV_JOB_NONCE=%s\n' "$EXPECTED_HEAD" "$NONCE" >> "$GITHUB_ENV"
+
+      - name: Set up pinned Python test tooling
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "3.12.14"
+          enable-cache: false
+
+      - name: Require matching preinstalled LLVM, Clang and C compiler
+        run: |
+          set -euo pipefail
+          uv python install 3.12.14
+          PYTHON_BIN=$(uv python find --managed-python 3.12.14)
+          "$PYTHON_BIN" -c 'import sys; assert sys.version_info[:3] == (3,12,14); print(sys.version)'
+          CLANG_18=$(realpath -e "$(command -v clang-18)")
+          TEST_CC=$(realpath -e "$(command -v cc)")
+          LLVM_LIB=""
+          for candidate in /lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM-18.so.1 /usr/lib/llvm-18/lib/libLLVM.so; do
+            if test -f "$candidate"; then LLVM_LIB=$(realpath -e "$candidate"); break; fi
+          done
+          test -n "$LLVM_LIB" || { echo 'BLOCKED: matching preinstalled LLVM18 shared library absent'; exit 1; }
+          "$CLANG_18" --version
+          "$TEST_CC" --version
+          printf 'PYTHON_BIN=%s\nCLANG_18=%s\nBLOOD_CC=%s\nR1_COV_LLVM_LIBRARY=%s\nR1_COV_LLVM_MAJOR=18\nR1_COV_TEST_CC=%s\n' \
+            "$PYTHON_BIN" "$CLANG_18" "$CLANG_18" "$LLVM_LIB" "$TEST_CC" >> "$GITHUB_ENV"
+
+      - name: Verify exact source pins and receipt/calibration fixture
+        run: |
+          set -euo pipefail
+          cd engines/blood-r1
+          "$PYTHON_BIN" -B -c 'import artifact; artifact.verify_sources()'
+          "$PYTHON_BIN" -B -m unittest -v test_artifact test_promotion_trial
+          cd coverage-probe
+          "$PYTHON_BIN" -B -m unittest -v test_link_receipts test_probe test_receipt
+
+      - name: Fetch and verify official Blood 0.0.23 toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o r1-blood.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  r1-blood.tgz" | sha256sum -c
+          mkdir -m 700 r1-blood-tools
+          tar xzf r1-blood.tgz -C r1-blood-tools
+          BLOOD_BIN=$(realpath -e "$PWD/r1-blood-tools/blood")
+          case "$BLOOD_BIN" in "$PWD/r1-blood-tools/"*) ;; *) exit 1 ;; esac
+          test -f "$BLOOD_BIN" && test -x "$BLOOD_BIN"
+          BLOOD_SHA=$(sha256sum "$BLOOD_BIN" | cut -d' ' -f1)
+          printf 'VERIFIED_BLOOD=%s\nBLOOD_EXTRACTED_SHA256=%s\n' "$BLOOD_BIN" "$BLOOD_SHA" >> "$GITHUB_ENV"
+
+      - name: Repeat reviewed native check, tests and lint
+        working-directory: engines/blood-r1/native-r1-candidate
+        run: |
+          set -euo pipefail
+          "$VERIFIED_BLOOD" check
+          "$VERIFIED_BLOOD" test
+          "$VERIFIED_BLOOD" lint
+
+      - name: Rebuild verified original ELF and stage privately
+        id: stage
+        run: |
+          set -euo pipefail
+          cd engines/blood-r1/native-r1-candidate
+          "$VERIFIED_BLOOD" build -o "$RUNNER_TEMP/r1-verified-native"
+          file "$RUNNER_TEMP/r1-verified-native"
+          test -x "$RUNNER_TEMP/r1-verified-native"
+          cd ..
+          mkdir -m 700 "$RUNNER_TEMP/r1-reference-pack" "$RUNNER_TEMP/r1-reference-stage"
+          "$PYTHON_BIN" -B artifact.py pack --binary "$RUNNER_TEMP/r1-verified-native" \
+            --integration-commit "$EXPECTED_HEAD" --output-parent "$RUNNER_TEMP/r1-reference-pack" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/reference-pack.json"
+          ARCHIVE=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive"])' "$RUNNER_TEMP/r1-coverage-evidence/reference-pack.json")
+          DIGEST=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$RUNNER_TEMP/r1-coverage-evidence/reference-pack.json")
+          "$PYTHON_BIN" -B artifact.py stage --archive "$ARCHIVE" --expected-sha256 "$DIGEST" \
+            --expected-commit "$EXPECTED_HEAD" --stage-parent "$RUNNER_TEMP/r1-reference-stage" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/reference-stage.json"
+          STAGED_BLOOD=$("$PYTHON_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1]))["staged_executable"])' "$RUNNER_TEMP/r1-coverage-evidence/reference-stage.json")
+          test "$(sha256sum "$STAGED_BLOOD" | cut -d' ' -f1)" = 2a22197844f7d6a5ed0b5f26d7e9d21763713658a3b2d3dd5d10c3a957c32603
+          echo "STAGED_BLOOD=$STAGED_BLOOD" >> "$GITHUB_ENV"
+
+      - name: Recheck portable outputs on exact uninstrumented staged ELF
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r1-oracle-original" "$RUNNER_TEMP/r1-oracle-hardened"
+          git archive d46de752c3227d4aaa6c6a09c53c9d614f8822a2 src | tar -x -C "$RUNNER_TEMP/r1-oracle-original"
+          git archive 36bb1df7096f2e68c3446c0943142d3d2fe90f1f src | tar -x -C "$RUNNER_TEMP/r1-oracle-hardened"
+          "$PYTHON_BIN" -B engines/blood-r1/portable_parity.py \
+            --official "$RUNNER_TEMP/r1-oracle-original" --experimental "$RUNNER_TEMP/r1-oracle-hardened" \
+            --candidate "$STAGED_BLOOD" --report "$RUNNER_TEMP/r1-coverage-evidence/portable.json"
+
+      - name: Repeat uninstrumented atomic publication and literal help
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          command -v strace
+          "$PYTHON_BIN" -B engines/blood-r1/publication_trace.py --candidate "$STAGED_BLOOD" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/publication.json"
+          "$PYTHON_BIN" -B engines/blood-r1/portable_help.py --candidate "$STAGED_BLOOD" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/help.json"
+
+      - name: Prepare controlled fresh Blood IR and complete export inventory
+        id: prepare
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B engines/blood-r1/coverage-probe/prepare.py \
+            --llvm-library "$R1_COV_LLVM_LIBRARY" --llvm-major "$R1_COV_LLVM_MAJOR" \
+            --blood "$VERIFIED_BLOOD" --expected-blood-sha256 "$BLOOD_EXTRACTED_SHA256" --clang "$CLANG_18" \
+            --ir "$RUNNER_TEMP/r1-original-ir" --output "$RUNNER_TEMP/r1-instrumented-ir" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/prepare-output.txt"
+          INVENTORY_SHA=$("$PYTHON_BIN" -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])["inventory_sha256"])' "$RUNNER_TEMP/r1-coverage-evidence/prepare-output.txt")
+          test "$INVENTORY_SHA" = "$(sha256sum "$RUNNER_TEMP/r1-instrumented-ir/inventory.json" | cut -d' ' -f1)"
+          cp "$RUNNER_TEMP/r1-instrumented-ir/inventory.json" "$RUNNER_TEMP/r1-coverage-evidence/inventory.json"
+          echo "PREPARE_INVENTORY_SHA256=$INVENTORY_SHA" >> "$GITHUB_ENV"
+
+      - name: Link test-only instrumented ELF with exact inventory receipt
+        id: link
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B engines/blood-r1/coverage-probe/link_probe.py \
+            --ir "$RUNNER_TEMP/r1-original-ir" --instrumented-shards "$RUNNER_TEMP/r1-instrumented-ir" \
+            --expected-inventory-sha256 "$PREPARE_INVENTORY_SHA256" \
+            --work-dir "$RUNNER_TEMP/r1-ir-probe-build" --clang "$CLANG_18" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/link-output.txt"
+          LINK_RECEIPT="$RUNNER_TEMP/r1-ir-probe-build/link-receipt.json"
+          LINK_RECEIPT_SHA=$("$PYTHON_BIN" -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])["link_receipt_sha256"])' "$RUNNER_TEMP/r1-coverage-evidence/link-output.txt")
+          test "$LINK_RECEIPT_SHA" = "$(sha256sum "$LINK_RECEIPT" | cut -d' ' -f1)"
+          cp "$LINK_RECEIPT" "$RUNNER_TEMP/r1-coverage-evidence/link-receipt.json"
+          echo "LINK_RECEIPT_SHA256=$LINK_RECEIPT_SHA" >> "$GITHUB_ENV"
+
+      - name: Measure emitted IR outcomes and compare exact synthetic observations
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -B engines/blood-r1/coverage-probe/collect.py \
+            --candidate "$STAGED_BLOOD" --instrumented "$RUNNER_TEMP/r1-ir-probe-build/blood0" \
+            --inventory "$RUNNER_TEMP/r1-instrumented-ir/inventory.json" \
+            --link-receipt "$RUNNER_TEMP/r1-ir-probe-build/link-receipt.json" \
+            --expected-link-receipt-sha256 "$LINK_RECEIPT_SHA256" \
+            --report "$RUNNER_TEMP/r1-coverage-evidence/diagnostic.json" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/diagnostic-summary.txt"
+          "$PYTHON_BIN" -B - "$RUNNER_TEMP/r1-coverage-evidence/diagnostic.json" <<'PY'
+          import json,sys
+          result=json.load(open(sys.argv[1]))
+          assert result["source_coverage_gate"] == "BLOCKED_UNVERIFIED_SOURCE_MAPPING"
+          assert result["metric"] == "EMITTED_IR_CONDITIONAL_OUTCOMES"
+          assert result["compared"] == 345 and not result["observable_failures"]
+          print("IR_DIAGNOSTIC_ONLY; SOURCE_BRANCH_GATE_BLOCKED")
+          PY
+
+      - name: Exercise additional internal boundary tests in disposable copy
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/r1-supplemental"
+          cp engines/blood-r1/native-r1-candidate/*.blood "$RUNNER_TEMP/r1-supplemental/"
+          cp engines/blood-r1/coverage-probe/supplemental-boundaries.blood.fixture "$RUNNER_TEMP/r1-supplemental/supplemental_boundaries.blood"
+          cd "$RUNNER_TEMP/r1-supplemental"
+          "$VERIFIED_BLOOD" check
+          "$VERIFIED_BLOOD" test | tee "$RUNNER_TEMP/r1-coverage-evidence/supplemental-tests.txt"
+
+      - name: Synthetic direct canonical-name and explicit Python rollback trial
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          uv sync --locked --python "$PYTHON_BIN"
+          "$PYTHON_BIN" -B engines/blood-r1/promotion_trial.py --staged "$STAGED_BLOOD" \
+            --python-official "$GITHUB_WORKSPACE/.venv/bin/clinical-compiler" \
+            | tee "$RUNNER_TEMP/r1-coverage-evidence/canonical-trial.json"
+          git diff --exit-code
+
+      - name: Preserve any bounded partial diagnostic inventory after failure
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          F="$RUNNER_TEMP/r1-instrumented-ir/inventory.json"
+          if test -f "$F" && ! test -L "$F" && test "$(wc -c < "$F")" -le 33554432; then
+            cp "$F" "$RUNNER_TEMP/r1-coverage-evidence/inventory.json"
+          fi
+
+      - name: Store synthetic diagnostic reports only (no binaries or release)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-coverage-diagnostic
+          path: ${{ runner.temp }}/r1-coverage-evidence/
+          if-no-files-found: warn
+          retention-days: 14

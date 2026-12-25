@@ -1,0 +1,64 @@
+// Test-only proposal: copy into a disposable native package as
+// supplemental_boundaries.blood for a separately authorized Blood test run.
+// Native compilation NOT_VERIFIED locally. No changes to reviewed sources.
+namespace promotion_boundary_fixture
+
+test "standalone provenance rejection maps to exit seven" {
+    let issues = admissibility.check_fact("synthetic", .None, [], [], [])
+    assert issues.len() == 1
+    assert issues[0].code == "PROVENANCE_ERROR"
+    assert issues[0].message.contains("provenance absent")
+    assert pipeline.exit_code(issues) == 7u8
+}
+
+test "renderer rejects missing canonical reference before publication" {
+    let doc = selection.DocumentIR {
+        document_mode: "NURSING_RECORD_TELEGRAPHIC",
+        entries: [selection.DocumentEntry {
+            clinical_fact_ref: "synthetic-missing",
+            presentation_role: "telegraphic_entry"
+        }]
+    }
+    match native_renderer.render(doc, []) {
+        .Rejected(issues) => {
+            assert issues.len() == 1
+            assert issues[0].code == "RENDER_ERROR"
+            assert issues[0].message.contains("absent from the admissible fact set")
+            assert pipeline.exit_code(issues) == 9u8
+        },
+        _ => assert false,
+    }
+}
+
+test "FC-11 illegal entry role blocks without canonical output" {
+    let fact = normalization.CanonicalFact {
+        id: "synthetic-id", field: "FC",
+        raw: .Integer(std.bigint.BigInt.from_i64(72)),
+        certainty: "confirmed", missingness: "present", kind: "monitor",
+        origin: lossless_text.from_utf8("synthetic-origin"),
+        refs: [lossless_text.from_utf8("synthetic-source")]
+    }
+    let doc = selection.DocumentIR {
+        document_mode: "NURSING_RECORD_TELEGRAPHIC",
+        entries: [selection.DocumentEntry {
+            clinical_fact_ref: "synthetic-id",
+            presentation_role: "wrong-role"
+        }]
+    }
+    match native_renderer.render(doc, [fact]) {
+        .Rejected(issues) => {
+            assert issues.len() == 1
+            assert issues[0].code == "LINT_FAILURE"
+            assert issues[0].message.contains("outside the allowed set")
+            assert pipeline.exit_code(issues) == 10u8
+        },
+        _ => assert false,
+    }
+}
+
+test "FC-11 independent conformance sees corrupted assessed bytes" {
+    let document = "FC: 72 [present]\nTA: unknown [not_assessed]\n"
+    let issues = conformance.lint_conformance(document, "NURSING_RECORD_TELEGRAPHIC")
+    assert issues.len() == 1
+    assert issues[0].contains("requires a provenance segment")
+}
