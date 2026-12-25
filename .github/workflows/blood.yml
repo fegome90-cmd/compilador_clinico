@@ -40,4 +40,5 @@ jobs:
           blood check
           blood test
           blood lint
+          PYTHONPATH=../src python3 test_policy.py -v
           python3 test_json.py -v
