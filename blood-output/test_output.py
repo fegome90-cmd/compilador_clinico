@@ -41,6 +41,7 @@ class OutputTests(unittest.TestCase):
         document: bytes = DOCUMENT,
     ) -> None:
         expected_error = None
+        print(f"parity: {initial}, {len(document)} bytes, {failure or 'no injection'}")
         for engine in ("python", "blood"):
             with self.subTest(engine=engine), TemporaryDirectory() as work:
                 root = Path(work)

@@ -1,23 +1,21 @@
 namespace document_output
 
 // Parity probe only: read final bytes, never clinical input.
-pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.len() != 1 { std.sys.Process.exit(2) }
-    let document = try { std.sys.Stdio.read_all_bytes(1048576)?.to_str()? } catch {
-        _ => return std.sys.Process.exit(2)
-    }
+    let document = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
     let code = try {
         publish(args[0], document)?
         0u8
     } catch {
-        std.sys.IoError { kind, .. } => report(kind),
-        e => report(std.sys.AtomicCommitError.into_io_error(move e).kind),
+        std.sys.IoError { kind, .. } => report(kind)?,
+        e => report(std.sys.AtomicCommitError.into_io_error(move e).kind)?,
     }
     std.sys.Process.exit(code)
 }
 
-fn report(kind: std.sys.IoKind) -> u8 needs { std.sys.Stdio } {
-    let _ = try std.sys.Stdio.write_err_bytes("$kind\n")
+fn report(kind: std.sys.IoKind) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes("$kind\n")?
     70
 }
