@@ -34,3 +34,10 @@ jobs:
           blood lint
       - name: Compare synthetic documents byte for byte
         run: PYTHONPATH=src python3 blood/test_format.py -v
+      - name: Check isolated admissibility against Python
+        working-directory: blood-admissibility
+        run: |
+          blood check
+          blood test
+          blood lint
+          PYTHONPATH=../src python3 test_admissibility.py -v
