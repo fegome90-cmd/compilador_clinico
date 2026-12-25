@@ -1,0 +1,26 @@
+namespace normalization
+
+// Test-only wire format, never a clinical document.
+fn token(x: Raw) -> str {
+    match x {
+        .Null => "null",
+        .Integer(i) => "int:$i",
+        .Decimal(n) => "float:${n.to_bits()}",
+        .Text(s) => "str:$s",
+    }
+}
+
+fn serialize(result: StageResult) -> str {
+    let out = ""
+    for fact in result.admitted {
+        let value = quoted(token(fact.raw))
+        let kind = quoted(fact.kind)
+        let origin = quoted(fact.origin)
+        out.push("${fact.id}|${fact.field}|$value|${fact.certainty}|${fact.missingness}|$kind|$origin|[${json_refs(fact.refs)}]\n")
+    }
+    for d in result.diagnostics {
+        let path = match d.path { .None => "null", .Some(p) => quoted(p) }
+        out.push("${d.code}|${quoted(d.message)}|$path\n")
+    }
+    out
+}

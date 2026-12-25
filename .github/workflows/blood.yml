@@ -25,6 +25,13 @@ jobs:
           mkdir blood-tools
           tar xzf blood.tgz -C blood-tools
           echo "$PWD/blood-tools" >> "$GITHUB_PATH"
+      - name: Check isolated semantic normalization
+        working-directory: blood-normalization
+        run: |
+          blood check
+          blood test
+          blood lint
+          PYTHONPATH=../src python3 test_normalization.py -v
       - name: Check and build isolated formatter
         working-directory: blood
         run: |
