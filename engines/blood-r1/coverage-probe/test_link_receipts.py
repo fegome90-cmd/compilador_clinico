@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import copy
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
 from unittest import mock
 
 import collect
@@ -176,6 +179,39 @@ class ReceiptBoundaryTests(unittest.TestCase):
             with self.assertRaisesRegex(ProbeError,"bootstrap"):
                 link_probe.main()
         self.assertFalse(work.exists())
+
+    def test_prepare_uses_only_the_pinned_plain_ir_export_flags(self):
+        # Command boundary test against the pinned upstream parser L626-637;
+        # the compiler process is mocked, not a second real compiler proof.
+        compiler = self.root / "synthetic-compiler"
+        compiler.write_bytes(self.native)
+        compiler.chmod(0o500)
+        raw, output = self.root/"fresh-ir",self.root/"fresh-instrumented"
+        argv = ["prepare.py","--ir",str(raw),"--output",str(output),
+                "--llvm-library","/not-loaded","--llvm-major","18",
+                "--blood",str(compiler),"--expected-blood-sha256",artifact.sha256(self.native),
+                "--clang","/usr/bin/cc"]
+        expected = [[str(compiler),"--version"],
+                    [str(compiler),"build","--emit","ir","--symbols","-o",str(raw)]]
+        calls = []
+        def run(command, **kwargs):
+            calls.append(command)
+            self.assertEqual(command,expected[len(calls)-1])
+            return subprocess.CompletedProcess(command,0,stdout=b"blood 0.0.23\\n")
+        def build_inventory(llvm, ir, target, provenance):
+            self.assertEqual(ir,raw)
+            self.assertEqual(provenance["export_args"],["build","--emit","ir","--symbols"])
+            self.assertEqual(provenance["compiler_binary_sha256"],artifact.sha256(self.native))
+            inv=fixture(self.job);inv["export_provenance"]=provenance
+            target.mkdir(mode=0o700)
+            data=evidence.canonical(inv)
+            path=target/"inventory.json";path.write_bytes(data)
+            return {"inventory_path":str(path),"inventory_sha256":evidence.sha(data)}
+        with mock.patch("sys.argv",argv), mock.patch.object(artifact,"verify_sources"), \
+             mock.patch.object(prepare,"LLVM"), mock.patch.object(prepare,"prepare",side_effect=build_inventory), \
+             mock.patch("subprocess.run",side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(prepare.main(),0)
+        self.assertEqual(calls,expected)
 
     def test_prepare_rejects_preexisting_arbitrary_export_and_job(self):
         raw=self.root/"raw"; raw.mkdir()

@@ -184,8 +184,15 @@ deployment or permissions changes. Keep required workflows unchanged.
    compiler executable path and digest from that trusted extraction.
 
    Run `prepare.py --llvm-library "$LLVM_LIB" --llvm-major "$LLVM_MAJOR" --blood "$VERIFIED_BLOOD" --expected-blood-sha256 "$BLOOD_EXTRACTED_SHA256" --clang "$CLANG_18" --ir "$RUNNER_TEMP/r1-original-ir" --output "$RUNNER_TEMP/r1-instrumented-ir"`.
-   It invokes `blood build --emit ir --symbols --opt 0 --lto off -o <fresh>`
-   directly only after gates/pins are checked, records hashes and refuses
+   It invokes `blood build --emit ir --symbols -o <fresh>`
+   directly only after gates/pins are checked. Actual CI run 51820477740
+   rejected --lto even 'off'; the pinned
+   [CLI parser L626–637](https://github.com/anomalyco/blood/blob/f3fc22cb0beab5bef698feaf274a7d472deb61af/compiler/drive/cli_parse.blood#L626-L637)
+   rejects both --lto and --opt on plain IR export. The exporter supplies
+   its own portable Release configuration (LTO/PGO off, O3 where applicable,
+   [emit_ir.blood L249–290](https://github.com/anomalyco/blood/blob/f3fc22cb0beab5bef698feaf274a7d472deb61af/compiler/emit/emit_ir.blood#L249-L290)).
+   This is emitted IR, not a verified unoptimized source branch inventory.
+   It records hashes and refuses
    an already present export directory. CI captures **its trusted step
    output** `inventory_sha256` (not a digest supplied with an arbitrary
    file). Then run

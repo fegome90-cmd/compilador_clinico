@@ -1,6 +1,7 @@
 """Prepare test-only instrumented IR shards and an exact inventory.
 
-Use a fresh pinned Blood --emit ir --symbols --opt 0 --lto off export.
+Use the pinned Blood plain bootstrap IR export with --symbols. Blood 0.0.23
+rejects --opt and --lto on this route; do not claim unoptimized IR.
 Runs only the exact pinned compiler's IR export in a fresh controlled CI
 folder. It never links, installs or executes a clinical binary.
 """

@@ -38,7 +38,7 @@ SOURCE_FILES = {
     "record_json.blood", "record_repr.blood", "render_safety.blood",
     "renderer.blood", "selection.blood",
 }
-EXPORT_ARGS = ["build", "--emit", "ir", "--symbols", "--opt", "0", "--lto", "off"]
+EXPORT_ARGS = ["build", "--emit", "ir", "--symbols"]
 
 HEX = re.compile(r"[0-9a-f]{64}")
 HEAD = re.compile(r"[0-9a-f]{40}")
