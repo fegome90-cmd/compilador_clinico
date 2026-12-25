@@ -33,4 +33,3 @@ pub fn read_lines(data: [u8]) -> Vec<Line> fails { std.Malformed } {
     if !blank { lines.push(Line { number, text: text[start..].clone() }) }
     lines
 }
-
