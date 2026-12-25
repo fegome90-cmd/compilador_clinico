@@ -14,12 +14,18 @@ priv fn glyph(value: str, status: str) -> str fails { std.Malformed } {
 
 // Test transport only: Python supplies validated columns in canonical order.
 priv fn render(input: str) -> str fails { std.Malformed } {
+    if !input.ends_with("\n") || input.contains("\r") {
+        fail std.Malformed { at: 0 }
+    }
     let out = ""
     for row in input.lines() {
         let parts = row.split("\t")
-        if parts.len() == 2 && parts[0] == "uncovered" {
+        if parts.len() == 2 && parts[0] == "uncovered" && parts[1] != "" {
             out.push("${parts[1]}: unknown [not_assessed]\n")
         } else if parts.len() == 6 && parts[0] == "fact" {
+            if parts[1] == "" || parts[4] == "" || parts[5] == "" {
+                fail std.Malformed { at: 0 }
+            }
             let value = glyph(parts[2], parts[3])?
             out.push("${parts[1]}: ${value} [${parts[3]}] [${parts[4]} ${parts[5]}]\n")
         } else {

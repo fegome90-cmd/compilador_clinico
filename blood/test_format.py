@@ -107,7 +107,17 @@ class FormatTests(unittest.TestCase):
         self.assertIsNone(result.document)
 
     def test_bad_transport_never_writes_a_prefix(self) -> None:
-        for tail in (b"fact\tTA\n", b"fact\tTA\tx\tbogus\tmonitor\tm\n", b"\xff"):
+        fact = b"fact\tTA\tx\tpresent\tmonitor\t"
+        for tail in (
+            b"fact\tTA\n",
+            b"fact\tTA\tx\tbogus\tmonitor\tm\n",
+            fact,
+            fact + b"m",
+            fact + b"\n",
+            fact + b"m\r\n",
+            b"uncovered\tTA",
+            b"\xff\n",
+        ):
             with self.subTest(tail=tail):
                 actual = blood(b"uncovered\tFC\n" + tail)
                 self.assertNotEqual(actual.returncode, 0)
