@@ -32,5 +32,12 @@ jobs:
           blood test
           blood build
           blood lint
+      - name: Compare document selection and rejections with Python
+        working-directory: blood-selection
+        run: |
+          blood check
+          blood test
+          blood lint
+          PYTHONPATH=../src python3 test_selection.py -v
       - name: Compare synthetic documents byte for byte
         run: PYTHONPATH=src python3 blood/test_format.py -v

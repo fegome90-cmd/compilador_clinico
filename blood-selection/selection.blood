@@ -28,11 +28,35 @@ pub enum Selection {
 
 const MODE: str = "NURSING_RECORD_TELEGRAPHIC"
 
+fn hex(c: u32, width: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..width {
+        let index = (c.to_u64() >> ((width - i - 1) * 4)) & 15
+        out.push(digits[index..index+1])
+    }
+    out
+}
+
+// Python repr escapes Unicode Other and Separator except for ASCII space.
 fn quoted_mode(mode: str) -> str {
     let quote = if mode.contains("'") && !mode.contains("\"") { "\"" } else { "'" }
-    let escaped = mode.replace("\\", "\\\\").replace(quote, "\\$quote")
-    let text = escaped.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
-    "$quote$text$quote"
+    let out = quote.clone()
+    for c in mode.chars() {
+        if c == 9 { out.push("\\t") }
+        else if c == 10 { out.push("\\n") }
+        else if c == 13 { out.push("\\r") }
+        else if !printable(c) {
+            if c < 256 { out.push("\\x${hex(c, 2)}") }
+            else if c < 65536 { out.push("\\u${hex(c, 4)}") }
+            else { out.push("\\U${hex(c, 8)}") }
+        } else {
+            if c == 92 || c == quote.byte(0).to_u32() { out.push("\\") }
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push(quote)
+    out
 }
 
 pub fn select(facts: CanonicalRefs, mode: str) -> Selection {
