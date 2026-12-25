@@ -148,8 +148,8 @@ def test_clean_rendered_document_lints_clean_and_is_accepted() -> None:
 
 def test_every_glyph_family_renders_and_lints_clean() -> None:
     """One lint-clean document per glyph family — present int/unicode
-    string, present float and assessed absence (missing), the unassessed
-    fact families (not_assessed, not_applicable) — all lint clean. The
+    string, present float and assessed absence (missing), the document-level unassessed and assessed not_applicable
+    families — all lint clean. The
     hardened mode admits at most ONE line per field (P0-1), so families
     are grouped into documents of distinct fields; the unassessed
     document-level sweep has its own pin
@@ -186,13 +186,6 @@ def test_every_glyph_family_renders_and_lints_clean() -> None:
         ),
         _rendered(
             (
-                _canonical_fact(
-                    clinical_fact_id="c-fc-3",
-                    field_id="FC",
-                    value=_clinical_value(
-                        value=None, missingness=Missingness.NOT_ASSESSED
-                    ),
-                ),
                 _canonical_fact(
                     clinical_fact_id="c-ta-3",
                     value=_clinical_value(
@@ -422,7 +415,7 @@ def test_not_applicable_requires_the_not_applicable_glyph() -> None:
 def test_not_assessed_requires_the_unknown_glyph() -> None:
     """``[not_assessed]`` renders the explicit ``unknown`` word — never
     a value glyph (Missingness Non-Conflation, lint side)."""
-    result = _lint(b"TA: 120/80 [not_assessed] [monitor m-1]\n")
+    result = _lint(b"TA: 120/80 [not_assessed]\n")
     assert _codes(result) == (DiagnosticCode.LINT_FAILURE,)
     assert result.admitted == ()
 
@@ -585,9 +578,10 @@ def test_not_assessed_lines_remain_the_only_provenance_less_form() -> None:
     """The unassessed line ``{field}: unknown [not_assessed]`` carries NO
     provenance segment at all and stays lint-clean — the empty-ref rule
     must not over-block the one legitimate provenance-less form."""
-    result = _lint(b"TA: unknown [not_assessed]\n")
+    document = b"FC: unknown [not_assessed]\nTA: unknown [not_assessed]\n"
+    result = _lint(document)
     assert result.diagnostics == ()
-    assert result.admitted == (b"TA: unknown [not_assessed]\n",)
+    assert result.admitted == (document,)
 
 
 # --- Audit remediation ROUND 2 (2026-08-30): canonical-character parity ---------

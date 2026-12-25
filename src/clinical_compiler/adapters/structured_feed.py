@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 from clinical_compiler.core.diagnostics import Diagnostic, DiagnosticCode
 
+from ._strict_json import StrictJSONError, load_json
 from .contract import ContractEvaluation, map_record
 
 __all__ = ["FeedEvaluation", "parse_feed"]
@@ -77,14 +78,15 @@ def parse_feed(data: bytes) -> FeedEvaluation:
             continue
         parsed: object
         try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
+            parsed = load_json(line)
+        except (json.JSONDecodeError, StrictJSONError) as error:
             evaluations.append(
                 ContractEvaluation(
                     fact=None,
                     diagnostic=Diagnostic(
                         DiagnosticCode.INPUT_CONTRACT_ERROR,
-                        f"line {line_number} is not valid JSON",
+                        f"line {line_number} is not valid JSON"
+                        + (f": {error}" if isinstance(error, StrictJSONError) else ""),
                     ),
                 ),
             )

@@ -73,6 +73,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from ._strict_json import StrictJSONError, load_json
+
 __all__ = [
     "DEFERRED_BY_OWNER_DECISION",
     "PolicyResolution",
@@ -271,12 +273,18 @@ def load_policy_seed(path: str | Path) -> PolicyResolution:
         )
 
     try:
-        payload = json.loads(text)
+        payload = load_json(text)
     except json.JSONDecodeError as exc:
         return unresolved_policy(
             PolicySeedFault.MALFORMED_JSON,
             f"policy seed {str(seed_path)!r} is not valid JSON:"
             f" {exc.msg} at line {exc.lineno} column {exc.colno}",
+        )
+
+    except StrictJSONError as exc:
+        return unresolved_policy(
+            PolicySeedFault.MALFORMED_JSON,
+            f"policy seed {str(seed_path)!r} is not valid JSON: {exc}",
         )
 
     if not isinstance(payload, dict) or set(payload.keys()) != {

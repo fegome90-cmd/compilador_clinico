@@ -49,7 +49,7 @@ linter performs no I/O and never re-renders anything.
   2. Line grammar — every line matches
      ``{field}: {glyph} [{missingness}] [{source_kind} {source_ref}]``
      with the provenance segment REQUIRED on every assessed line and
-     present ONLY on the unassessed document-level line
+     absent ONLY on the unassessed document-level line
      ``{field}: unknown [not_assessed]`` (P0-1 hardening: a
      provenance-less assessed line is the injection residue of a
      line-split value; the unassessed line carries no source). Lines
@@ -72,7 +72,10 @@ linter performs no I/O and never re-renders anything.
      and a repeated field line is the residue of an injected clinical
      line (normalization yields at most one canonical fact per field,
      so pipeline output can never produce this; the rule guards
-     hand-built/corrupt bytes).
+     hand-built/corrupt bytes). Every line-clean document must contain
+     exactly the contract fields in codepoint order. This completeness
+     check runs only after line checks, avoiding cascading diagnostics
+     on malformed or duplicated lines.
 - FC-11 (task 3.5, linter half): the corpus class is "rendered output
   violates a mode conformance rule", exercised via injected violating
   bytes — one dedicated fixture per rule family (mutation-sensitive
@@ -237,7 +240,15 @@ def _check_line(line: str, number: int) -> tuple[list[Diagnostic], str | None]:
                     f" {token!r}",
                 )
             )
-        if Missingness(token) is not Missingness.NOT_ASSESSED and source_kind is None:
+        if Missingness(token) is Missingness.NOT_ASSESSED:
+            if source_kind is not None:
+                diagnostics.append(
+                    Diagnostic(
+                        DiagnosticCode.LINT_FAILURE,
+                        f"line {number}: not_assessed must not carry provenance",
+                    )
+                )
+        elif source_kind is None:
             diagnostics.append(
                 Diagnostic(
                     DiagnosticCode.LINT_FAILURE,
@@ -370,6 +381,7 @@ def lint_conformance(document: bytes, document_mode: str) -> StageResult[bytes]:
     if document.endswith(b"\n"):
         lines = lines[:-1]
     seen_fields: set[str] = set()
+    ordered_fields: list[str] = []
     for number, line in enumerate(lines, start=1):
         line_diagnostics, field = _check_line(line, number)
         diagnostics.extend(line_diagnostics)
@@ -383,7 +395,16 @@ def lint_conformance(document: bytes, document_mode: str) -> StageResult[bytes]:
                     )
                 )
             seen_fields.add(field)
+            ordered_fields.append(field)
 
+    if not diagnostics and ordered_fields != sorted(_CONTRACT_FIELDS):
+        diagnostics.append(
+            Diagnostic(
+                DiagnosticCode.LINT_FAILURE,
+                "document must contain each contract field exactly once"
+                " in codepoint order",
+            )
+        )
     if diagnostics:
         return StageResult(admitted=(), diagnostics=tuple(diagnostics))
     return StageResult(admitted=(document,), diagnostics=())
