@@ -22,6 +22,8 @@ imports ``pipeline`` (D5): its stage contract comes from the
 :mod:`clinical_compiler.pipeline_types` leaf.
 """
 
+from collections import Counter
+
 from clinical_compiler.adapters.contract import (
     ALLOWED_SOURCE_KINDS,
     CONTRACT,
@@ -92,11 +94,20 @@ def run_input_validation(
     evaluate identically. Survivors are carried through as the same
     objects, in encounter order; each violating fact is quarantined
     with exactly one mapped diagnostic and never admitted downstream.
+    Fact identity is compilation-local: quarantine every occurrence of
+    a repeated id among value-contract-valid facts, without choosing a
+    first/last observation or treating a replay as new evidence.
     """
+    evaluations = tuple((fact, _violation(fact)) for fact in facts)
+    id_counts = Counter(fact.fact_id for fact, error in evaluations if error is None)
     admitted: list[SourceFactIR] = []
     diagnostics: list[Diagnostic] = []
-    for fact in facts:
-        diagnostic = _violation(fact)
+    for fact, diagnostic in evaluations:
+        if diagnostic is None and id_counts[fact.fact_id] > 1:
+            diagnostic = Diagnostic(
+                DiagnosticCode.INPUT_CONTRACT_ERROR,
+                "fact_id is duplicated within the compilation",
+            )
         if diagnostic is None:
             admitted.append(fact)
         else:
