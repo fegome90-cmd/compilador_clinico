@@ -1,0 +1,210 @@
+name: Blood R1 historical regression gate (experimental)
+
+# One approved draft opening only.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  historical-regressions:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-historical-regression-gate' && github.event.pull_request.draft == true && github.event.action == 'opened' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      BASE_MAIN: be29ea42e2496cb5908e6024d07fbe9f43998065
+      BASE_TREE: d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+      CORPUS_BLOB: 672b2f072fd54689162aeb93f41eb2eb9d750099
+      SOURCE_MANIFEST: f6df0c33c802e5467b9aeabde6f8055110c79ee91ab40ec20448d68f101f8a17
+      PROVEN_ELF: 29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4
+      GENERATED_MODULE: d49e5aacdbb96fd890b2394b54061c0b599e3ee21ab92721ccdccfd3677cc6ce
+      PYTHON_VERSION: "3.12.14"
+    steps:
+      - name: Checkout exact draft head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pin single parent, scoped additions and untouched sources
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "$EXPECTED_BASE" = "$BASE_MAIN"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $BASE_MAIN"
+          test "$(git rev-parse "$BASE_MAIN^{tree}")" = "$BASE_TREE"
+          git diff --check "$BASE_MAIN" HEAD
+          test "$(git rev-parse HEAD:engines/blood-r1/pilot_closure.py)" = "$CORPUS_BLOB"
+          python3 -B - <<'PY'
+          import os, subprocess, sys
+          paths = subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-status", os.environ["BASE_MAIN"], "HEAD"],
+              text=True,
+          ).splitlines()
+          assert len(paths) == 2 and set(paths) == {
+              "A\t.github/workflows/blood-r1-historical-regressions.yml",
+              "A\tengines/blood-r1/pilot_closure.py",
+          }
+          sys.path.insert(0, "engines/blood-r1")
+          import artifact
+          assert artifact.SOURCE_MANIFEST_SHA256 == os.environ["SOURCE_MANIFEST"]
+          assert artifact.PROVEN_BINARY_SHA256 == os.environ["PROVEN_ELF"]
+          artifact.verify_sources()
+          PY
+          WORK=$(mktemp -d "$RUNNER_TEMP/blood-history.XXXXXXXX")
+          mkdir -m 700 "$WORK/reference" "$WORK/build" "$WORK/native-tests" "$WORK/corpus" "$WORK/public"
+          git archive "$BASE_MAIN" src | tar -x -C "$WORK/reference"
+          git archive "$BASE_MAIN" engines/blood-r1/native-r1-candidate | tar -x -C "$WORK/build"
+          git archive "$BASE_MAIN" engines/blood-r1/native-r1-candidate | tar -x -C "$WORK/native-tests"
+          mkdir -m 700 "$WORK/build/cache" "$WORK/native-tests/cache"
+          echo "BLOOD_HISTORY_WORK=$WORK" >> "$GITHUB_ENV"
+
+      - name: Set up the exact Python 3.12 matrix interpreter used by PR 34
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "3.12.14"
+          enable-cache: false
+
+      - name: Verify pinned interpreter, clang and official Blood 0.0.23
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -c 'import sys, os; assert ".".join(map(str, sys.version_info[:3])) == os.environ["PYTHON_VERSION"]'
+          CLANG_BIN=$(command -v clang-18)
+          printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
+          cd "$BLOOD_HISTORY_WORK"
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Build the unchanged candidate and require the already proven ELF
+        run: |
+          set -euo pipefail
+          W="$BLOOD_HISTORY_WORK"
+          (
+            cd "$W/build/engines/blood-r1/native-r1-candidate"
+            BLOOD_CACHE_DIR="$W/build/cache" blood build -o "$W/clinical-r1-blood"
+          ) > "$W/build.log" 2>&1 || { echo "::error::Pinned candidate build failed; stop without changing pins."; exit 1; }
+          test -x "$W/clinical-r1-blood"
+          test "$(stat -c %s "$W/clinical-r1-blood")" = 625696
+          test "$(sha256sum "$W/clinical-r1-blood" | cut -d' ' -f1)" = "$PROVEN_ELF"
+
+      - name: Single historical corpus run on the exact ELF (both CLI oracles)
+        run: |
+          set -euo pipefail
+          W="$BLOOD_HISTORY_WORK"
+          "$PYTHON_BIN" -B engines/blood-r1/pilot_closure.py \
+            --reference "$W/reference" --scratch-parent "$W/corpus" \
+            --candidate "$W/clinical-r1-blood" \
+            --emit-linter-tests "$W/corpus/historical_linter_regressions.blood" \
+            > "$W/corpus-report.json" 2> "$W/corpus.log" || { echo "::error::Historical corpus failed; no fallback or re-pin."; exit 1; }
+          test "$(sha256sum "$W/corpus/historical_linter_regressions.blood" | cut -d' ' -f1)" = "$GENERATED_MODULE"
+          test "$(grep -c '^test "historical #13 ' "$W/corpus/historical_linter_regressions.blood")" = 237
+          test "$(sha256sum "$W/clinical-r1-blood" | cut -d' ' -f1)" = "$PROVEN_ELF"
+
+      - name: Separate source-only native linter check (26 existing + 237 historical)
+        run: |
+          set -euo pipefail
+          W="$BLOOD_HISTORY_WORK"
+          cd "$W/native-tests/engines/blood-r1/native-r1-candidate"
+          test ! -e historical_linter_regressions.blood
+          cp "$W/corpus/historical_linter_regressions.blood" historical_linter_regressions.blood
+          test "$(sha256sum historical_linter_regressions.blood | cut -d' ' -f1)" = "$GENERATED_MODULE"
+          BLOOD_CACHE_DIR="$W/native-tests/cache" blood test > "$W/native-tests.log" 2>&1 || { echo "::error::Native source tests failed; stop before any promotion."; exit 1; }
+          test "$(grep -Fc 'picked=263 executed=263 passed=263 failed=0 skipped=0 refused=0' "$W/native-tests.log")" = 1
+          test "$(sha256sum historical_linter_regressions.blood | cut -d' ' -f1)" = "$GENERATED_MODULE"
+          test "$(sha256sum "$W/clinical-r1-blood" | cut -d' ' -f1)" = "$PROVEN_ELF"
+
+      - name: Bind scoped observations into a bounded public receipt
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -I -B - <<'PY'
+          import hashlib, json, os, re, subprocess, sys
+          from pathlib import Path
+          env = os.environ
+          w = Path(env["BLOOD_HISTORY_WORK"])
+          sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          r = json.loads((w/"corpus-report.json").read_bytes())
+          assert r["scope"] == "synthetic-historical-pilot-closure-proposal"
+          assert r["current_main"] == env["BASE_MAIN"] and r["current_tree"] == env["BASE_TREE"]
+          assert r["python"] == env["PYTHON_VERSION"]
+          assert r["native"] == "PASS_SCOPED_FIVE_CASES" and r["cases"] == 5 and r["invocations"] == 30
+          cases = {
+              "large-feed-valid-tail": 0, "large-feed-invalid-tail": 3,
+              "invalid-seed-before-readable-malformed-feed": 2,
+              "unreadable-input-before-invalid-seed": 2,
+              "portable-invalid-mode-u31350": 2,
+          }
+          assert len(r["observations"]) == 10 and {
+              (v["case"], v["backend"]) for v in r["observations"]
+          } == {(case, backend) for case in cases for backend in ("current-python", "native")}
+          for row in r["observations"]:
+              assert set(row["observations"]) == {"stdout", "existing", "absent"}
+              assert all(v["exit"] == cases[row["case"]] and v["residual"] == []
+                         for v in row["observations"].values())
+              assert row["portable_literal_expected"] is (
+                  row["backend"] == "native" or row["case"] != "portable-invalid-mode-u31350")
+          vectors = r["direct_linter_vectors"]
+          assert r["direct_linter_count"] == len(vectors) == 237 and r["direct_python_calls"] == 240
+          assert len({(v["data_hex"], v["mode"]) for v in vectors}) == 237
+          assert sum(not v["python_diagnostics"] for v in vectors) == 27
+          assert sum(v["literal_asserted"] for v in vectors) == 6
+          assert [v["name"] for v in vectors if v["portable_divergence"]] == ["portable-linter-invalid-mode-u31350"]
+          assert r["native_linter"] == "NOT_RUN; source-only gate distinct from CLI ELF"
+          assert r["native_linter_module_sha256"] == env["GENERATED_MODULE"] == sha(w/"corpus/historical_linter_regressions.blood")
+          assert sha(w/"native-tests/engines/blood-r1/native-r1-candidate/historical_linter_regressions.blood") == env["GENERATED_MODULE"]
+          assert (w/"native-tests.log").read_text().count("picked=263 executed=263 passed=263 failed=0 skipped=0 refused=0") == 1
+          assert (w/"clinical-r1-blood").stat().st_size == 625696 and sha(w/"clinical-r1-blood") == env["PROVEN_ELF"]
+          sys.path.insert(0, "engines/blood-r1")
+          import artifact
+          artifact.verify_sources()
+          assert env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_RUN_ID"].isdigit()
+          assert env["GITHUB_REPOSITORY"] == "fegome90-cmd/compilador_clinico"
+          receipt = {
+              "schema": "blood-r1-historical-regressions-v1", "repo": env["GITHUB_REPOSITORY"],
+              "run_id": env["GITHUB_RUN_ID"], "run_attempt": 1, "python_version": r["python"],
+              "base_commit": env["BASE_MAIN"], "base_tree": env["BASE_TREE"],
+              "head_commit": env["EXPECTED_HEAD"],
+              "head_tree": subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              "corpus_blob": env["CORPUS_BLOB"], "source_manifest_sha256": env["SOURCE_MANIFEST"],
+              "workflow_sha256": sha(Path(".github/workflows/blood-r1-historical-regressions.yml")),
+              "binary_sha256": env["PROVEN_ELF"], "binary_bytes": 625696,
+              "cli_python_invocations": 15, "cli_native_invocations": 15, "cli_cases": 5,
+              "python_linter_calls": 240, "historical_linter_vectors": 237, "literal_controls": 6,
+              "native_source_existing_tests": 26, "native_source_historical_tests": 237,
+              "native_source_tests_passed": 263, "generated_module_sha256": env["GENERATED_MODULE"],
+              "corpus_report_sha256": sha(w/"corpus-report.json"),
+              "native_source_test_log_sha256": sha(w/"native-tests.log"),
+              "unicode_portable_divergences": 1,
+              "status": "PASS_SCOPED_SYNTHETIC_ONLY", "coverage_measured": False,
+              "clinical_approved": False, "promotion_eligible": False,
+          }
+          for key, value in receipt.items():
+              if key.endswith("_sha256"):
+                  assert re.fullmatch("[0-9a-f]{64}", value)
+          raw = (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode()
+          assert len(raw) <= 16384
+          with (w/"public/receipt.json").open("xb") as f:
+              f.write(raw)
+          PY
+          git diff --exit-code
+
+      - name: Retain only the bounded synthetic receipt (public repository logs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-historical-regressions-receipt
+          path: ${{ env.BLOOD_HISTORY_WORK }}/public/receipt.json
+          if-no-files-found: error
+          retention-days: 14
