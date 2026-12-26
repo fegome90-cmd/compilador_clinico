@@ -27,3 +27,17 @@ The test builds the probe in a temporary directory. Its single argument
 is for synthetic cases only (OS argument length and NUL restrictions apply).
 The 352 comparisons cover types, ordered keys, strings, exact float bits
 and error classes, not end-to-end clinical output.
+
+## Record contract
+
+Pass the result of `record_json.decode` to `contract.map_record`. It returns a
+`Fact` or fails with one `Fault` (code and message), without normalizing the
+reading or assigning compiler certainty. Field, source kind and optional
+assertion are plain vocabulary strings. The ID, source reference and TA text
+keep the decoder's quoted UTF-16 representation; integers retain all digits.
+Diagnostic quoting uses CPython 3.11's Unicode 14 printable boundaries;
+newer Unicode assignments can change how non-ASCII errors are displayed.
+
+Run `PYTHONPATH=../src python3 test_contract.py -v` here. The test builds
+a separate probe and compares synthetic decoded records with Python's
+`map_record`, not feed-level JSON errors or final documents.

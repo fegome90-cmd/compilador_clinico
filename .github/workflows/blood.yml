@@ -34,10 +34,11 @@ jobs:
           blood lint
       - name: Compare synthetic documents byte for byte
         run: PYTHONPATH=src python3 blood/test_format.py -v
-      - name: Compare isolated JSON decoder against Python
+      - name: Compare JSON decoder and record contract against Python
         working-directory: blood-json
         run: |
           blood check
           blood test
           blood lint
           python3 test_json.py -v
+          PYTHONPATH=../src python3 test_contract.py -v
