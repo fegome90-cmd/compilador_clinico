@@ -1,0 +1,64 @@
+namespace admissibility
+
+pub struct Diagnostic {
+    code: str
+    message: str
+    path: Option<str>
+}
+
+fn veto(text: Option<str>, terms: Vec<str>) -> Option<str> {
+    let .Some(value) = text else { return .None }
+    let best: Option<str> = .None
+    for term in terms {
+        if term.is_empty() || value.contains(term) {
+            if match best { .None => true, .Some(prev) => term < prev } {
+                best = .Some(term.clone())
+            }
+        }
+    }
+    best
+}
+
+fn provenance(refs: Vec<str>, sources: Vec<str>) -> Option<str> {
+    if refs.is_empty() {
+        return .Some("carries no source_fact_refs — provenance absent")
+    }
+    let missing = Vec.new<str>()
+    for id in refs {
+        if !sources.contains(id) { missing.push(id.clone()) }
+    }
+    if missing.is_empty() { return .None }
+    missing.sort()
+    let names = Vec.new<str>()
+    for id in missing { names.push(repr(id)) }
+    let list = std.text.join(names, ", ")
+    .Some("cites unresolvable source_fact_refs [$list] — no surviving SourceFactIR")
+}
+
+// Call once per normalized fact in encounter order. Pass .None for numbers
+// and assessed absence. Keep the original fact iff the result is empty.
+pub fn check_fact(id: str, text: Option<str>, refs: Vec<str>, terms: Vec<str>, sources: Vec<str>) -> Vec<Diagnostic> {
+    let errors = Vec.new<Diagnostic>()
+    if veto(text, terms) is .Some(term) {
+        errors.push(Diagnostic {
+            code: "POLICY_VIOLATION",
+            message: "canonical fact ${repr(id)} carries vetoed term ${repr(term)} — never auto-confirmed regardless of certainty",
+            path: .None,
+        })
+    }
+    if provenance(refs, sources) is .Some(reason) {
+        errors.push(Diagnostic {
+            code: "PROVENANCE_ERROR",
+            message: "canonical fact ${repr(id)} $reason",
+            path: .None,
+        })
+    }
+    errors
+}
+
+test "a veto does not hide a missing source" {
+    let errors = check_fact("TA", .Some("quizás"), ["x"], ["zás", "quiz"], [])
+    assert errors.len() == 2
+    assert errors[0].message.contains("'quiz'")
+    assert errors[1].code == "PROVENANCE_ERROR"
+}
