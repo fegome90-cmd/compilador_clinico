@@ -6,27 +6,30 @@ name: Blood R1 real publication source events (experimental, no promotion)
 on:
   pull_request:
     branches: [main]
-    types: [opened]
+    types: [synchronize]
 
 permissions:
   contents: read
 
 jobs:
   publication-native:
-    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.action == 'opened' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-publication-source-events' }}
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.action == 'synchronize' && github.event.pull_request.number == 36 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-publication-source-events' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.event.before == '2483abe7f9d855221ed184255d8ebf9dd9874d94' && github.event.after == github.event.pull_request.head.sha && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
       EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      EXPECTED_BEFORE: "${{ github.event.before }}"
+      EXPECTED_AFTER: "${{ github.event.after }}"
+      FAILED_HEAD: 2483abe7f9d855221ed184255d8ebf9dd9874d94
       BASE: be29ea42e2496cb5908e6024d07fbe9f43998065
       PR31: d85f272ac8199e68d6204557e0b4cbd59f2e86f3
       PR32: bbe717d31674499490f564cda5234d77a4ee7849
       PR33: 3ac3c4a7e77cce933690ee534a0c065ce0cac248
       UPSTREAM: f3fc22cb0beab5bef698feaf274a7d472deb61af
       UPSTREAM_TREE: 1837bf45c5913f4dbf947c8503bcf0dd1540f6aa
-      PREPARE_SHA: 102ffbf1c45eb8330d9d421d1e808349d78cf16c81c0a6a19fdefd1672141e0f
-      TEST_SHA: 86a03723ce8dadcf5c912064623357bd6f16447209bb051e902ac9a300cc905c
+      PREPARE_SHA: 387ee5c25f41708366b7d5ce2c646c7de61e3a8e817bce0aadfb139e1912e8be
+      TEST_SHA: cf5dd644d972a85f79ab5eef4061de0b115c2f52784fc598e478bf9948f0d8c4
       BLOOD_JOBS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -44,9 +47,17 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$EXPECTED_BASE" = "$BASE"
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^)" = "$BASE"
-          test "$(git rev-list --count "$BASE"..HEAD)" = 1
+          test "$EXPECTED_BEFORE" = "$FAILED_HEAD"
+          test "$EXPECTED_AFTER" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = "$FAILED_HEAD"
+          test "$(git rev-list --count "$FAILED_HEAD"..HEAD)" = 1
           test "$(git cat-file -p HEAD | grep -c '^parent ')" = 1
+          test "$(git rev-parse "$FAILED_HEAD^")" = "$BASE"
+          test "$(git cat-file -p "$FAILED_HEAD" | grep -c '^parent ')" = 1
+          test "$(git rev-parse "$FAILED_HEAD^{tree}")" = 1864107b0a258354d4b0ae3a7cebf931d6305abb
+          test "$(git rev-list --count "$BASE"..HEAD)" = 2
+          git diff --check "$FAILED_HEAD" HEAD
+          git diff --exit-code --no-renames --diff-filter=ACDRTUXB "$FAILED_HEAD" HEAD
           test -z "$(git status --porcelain)"
           git diff --check "$BASE" HEAD
           git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD
@@ -64,6 +75,14 @@ jobs:
           SCOPE
           git diff --no-renames --name-only "$BASE" HEAD | LC_ALL=C sort > "$ROOT/actual.txt"
           cmp "$ROOT/scope.txt" "$ROOT/actual.txt"
+          cat <<'RETRY_SCOPE' > "$ROOT/retry-scope.txt"
+          .github/workflows/blood-r1-publication-events.yml
+          engines/blood-r1/source-events-publication/README.md
+          engines/blood-r1/source-events-publication/measure.py
+          engines/blood-r1/source-events-publication/prepare.py
+          RETRY_SCOPE
+          git diff --no-renames --name-only "$FAILED_HEAD" HEAD | LC_ALL=C sort > "$ROOT/retry-actual.txt"
+          cmp "$ROOT/retry-scope.txt" "$ROOT/retry-actual.txt"
           while IFS= read -r p; do
             test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1)" = "100644"
           done < "$ROOT/scope.txt"
@@ -103,11 +122,11 @@ jobs:
           (
             cd "$PROBE"
             cat <<'PROBE_PINS' | sha256sum -c
-          5c88586d5aa048aa605261425c9037388c68f76de34c3cd63ec18dcfcbe13d8d  README.md
+          9ba78f2863910594071e242e7a417197bd2fe02fe51ca686ceeff2a92b72f2a7  README.md
           e9ceb845db914936083ddd3b967382acfe0410917e27f5c06175b86b59358fd6  c_sink_control.c
-          7f73b06c432fa5b3e2eb3af30727cc931bbfef47e9d7cf754b6706639ae5d782  measure.py
+          9954a5f0410ceeeab1c6c51bda8d9bc19b5f2fe5e6750fa199e2de1d5f5c7954  measure.py
           59c822d1155735cddec482389633fc90ac12834072136423c75650610370a558  pins.json
-          e81af876bc315739ffb43be054177b0986f5d535ab597b4b22dae179a5247d37  prepare.py
+          0f120383457fbb0411164a6d2d477c96643bd4ce845685717e31c9e90ebcb610  prepare.py
           ce3b0d095c5624835354ec14c3f1f582bc376e9d1806d35bbb61f179b8135dce  test_static.py
           PROBE_PINS
           )
@@ -156,6 +175,7 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="$PROBE_ROOT"
+          printf '%s\n' SETUP > "$ROOT/native-phase.txt"
           UP="$GITHUB_WORKSPACE/.blood-upstream"
           cd "$UP"
           test "$(git rev-parse HEAD)" = "$UPSTREAM"
@@ -191,12 +211,23 @@ jobs:
           export BLOOD_OBJ_CACHE=0
           export BLOOD_CALLS=off
           BIN="$ROOT/tools/blood"
+          printf '%s\n' CHECK > "$ROOT/native-phase.txt"
           "$BIN" --db "$ROOT/test-db" check "$TEST"
+          printf '%s\n' LINT > "$ROOT/native-phase.txt"
           "$BIN" --db "$ROOT/test-db" lint "$TEST"
-          "$BIN" --db "$ROOT/test-db" --json test "$TEST" -k 'R1 publication actual source span calibration' --exact --engine native > "$ROOT/native-receipt.json"
+          printf '%s\n' TEST > "$ROOT/native-phase.txt"
+          if "$BIN" --db "$ROOT/test-db" --json test "$TEST" -k 'R1 publication actual source span calibration' --exact --engine native > "$ROOT/native-receipt.json"; then
+            printf '%s\n' 0 > "$ROOT/native-exit.txt"
+          else
+            rc=$?
+            printf '%s\n' "$rc" > "$ROOT/native-exit.txt"
+            exit "$rc"
+          fi
+          printf '%s\n' POSTCHECK > "$ROOT/native-phase.txt"
           test "$(sha256sum "$TEST" | cut -d' ' -f1)" = "$TEST_SHA"
           test "$(git hash-object package.blood)" = 41738ee3d6960235c3bed20ce7e7c0f54972ec5f
           test "$(git hash-object compiler/package.blood)" = 932545e39e62f00c3b34e91137e15966d2823db7
+          printf '%s\n' COMPLETE > "$ROOT/native-phase.txt"
 
       - name: Build both exact staged candidates
         id: build
@@ -273,6 +304,88 @@ jobs:
               for k,v in pairs:
                   assert k not in d;d[k]=v
               return d
+          def phase_scalar(path,allowed):
+              try:
+                  v=bounded(path,32).decode("ascii").rstrip("\n")
+                  return v if v in allowed else None
+              except (OSError,UnicodeError,AssertionError):return None
+          def native_diagnostic(raw,test_sha,phase,exit_text):
+              # Native runner K2ReceiptRow + K2ObservationRow, pinned upstream
+              # compiler/drive/test_run/receipt.blood:185-269,273-321.
+              # Only emit allowlisted markers, typed counts/stop, bounded coordinates
+              # and digests. Never echo detail/stdout/stderr, source snippets or raw JSON.
+              out={"phase":phase or "UNKNOWN","test_source_sha256":hexdigest(test_sha),"test_exit":int(exit_text) if exit_text is not None else None,
+                   "state":"NO_RECEIPT","marker_codes_present":[]}
+              if raw is None:return out
+              out["receipt_sha256"]=digest(raw);out["state"]="RECEIPT_INVALID_OR_INCOMPLETE"
+              try:
+                  q=json.loads(raw,object_pairs_hook=strict)
+                  assert isinstance(q,dict)
+                  assert q.get("route")=="query-v2" and q.get("requested_engine")=="native" and q.get("source")=="Default" and q.get("listing") is False
+                  ks=("listed","picked","executed","cached","passed","failed","skipped","refused","omitted","exit_code")
+                  counts={k:q[k] for k in ks}
+                  assert all(type(v) is int and 0<=v<=16 for v in counts.values())
+                  assert type(q.get("ok")) is bool
+                  out["counts"]=counts;out["receipt_ok"]=q["ok"]
+                  if exit_text is not None and counts["exit_code"]!=int(exit_text):
+                      out["state"]="EXIT_RECEIPT_MISMATCH";return out
+                  choices=q.get("choices")
+                  if not isinstance(choices,list) or len(choices)!=1 or counts["picked"]!=1:
+                      out["state"]="NO_SINGLE_SELECTED_OBSERVATION";return out
+                  row=choices[0]
+                  assert isinstance(row,dict)
+                  if row.get("name") not in (TITLE,"blood.rewrite."+TITLE) or row.get("engine")!="native" or row.get("cached") is not False:
+                      out["state"]="TEST_IDENTITY_MISMATCH";return out
+                  obs=row.get("observation")
+                  if not isinstance(obs,dict) or obs.get("engine")!="native" or obs.get("cutover")!="" or row.get("refusal")!="":
+                      out["state"]="NO_EXACT_NATIVE_OBSERVATION";return out
+                  stop=obs.get("stop");ran=obs.get("ran")
+                  assert stop in {"Complete","Skipped","Failed","Timeout","Crash","Gap","Drift"} and type(ran) is int and 0<=ran<=1
+                  out["native_stop"]=stop;out["native_ran"]=ran
+                  out["state"]="MATCHED_RECEIPT_FIELDS_NOT_PROVENANCE"
+                  text=[]
+                  for k in ("detail","stdout","stderr"):
+                      v=obs.get(k,"");assert isinstance(v,str)
+                      b=v.encode("utf-8");assert len(b)<=1048576
+                      out[k+"_sha256"]=digest(b)
+                      if k in ("detail","stderr"):text.append(v)
+                  # Markers are known literal messages from the exact test source.
+                  # Their presence is not proof of first failing statement.
+                  markers={"new fixture syntax rejected":"PARSER_REJECTED","bad expression id":"AST_EXPR_ID",
+                           "invalid expression span":"AST_SPAN","duplicate function":"FUNCTION_DUPLICATE",
+                           "expected function":"FUNCTION_KIND","missing function":"FUNCTION_MISSING",
+                           "invalid eligible expression":"ANCHOR_SPAN","duplicate selected source expression":"ANCHOR_DUPLICATE",
+                           "missing selected source expression":"ANCHOR_MISSING","scope drift":"NAMESPACE_SCOPE",
+                           "try shape":"TRY_KIND","catch shape":"CATCH_ARMS","match shape":"MATCH_KIND",
+                           "match arms":"MATCH_ARMS","scrutinee":"SCRUTINEE","cleanup block":"CLEANUP_KIND",
+                           "not direct propagation":"PROPAGATE_KIND","not direct call":"CALL_KIND",
+                           "not direct dotted call":"DOTCALL_KIND","wrong publication member":"DOTCALL_MEMBER",
+                           "conflated source identity":"CONFLATED_ID"}
+                  # Only known text markers within the bounded native observation, never returned free text.
+                  for msg,code in markers.items():
+                      if any(re.search(r"(?<![A-Za-z0-9_])"+re.escape(msg)+r"(?![A-Za-z0-9_])",v) for v in text):
+                          out["marker_codes_present"].append(code)
+                  maps={"86a03723ce8dadcf5c912064623357bd6f16447209bb051e902ac9a300cc905c":{110:"INVENTORY_ASSERT",123:"REWRITE_ASSERT"},
+                        "cf5dd644d972a85f79ab5eef4061de0b115c2f52784fc598e478bf9948f0d8c4":{113:"INVENTORY_ASSERT",126:"REWRITE_ASSERT"}}
+                  sites=set()
+                  # Pinned std/asserts.blood:13-15 native failure; upstream skip_tests.blood:445
+                  # demonstrates the "blood failure: assert failed ... (file.blood:line)" framing.
+                  for v in text:
+                      for match in re.finditer(r"(?m)^blood failure: assert failed in [^\n()]{1,200} \((?:[^\n() ]*/)?publication_native_tests\.blood:([1-9][0-9]{0,2})(?::[1-9][0-9]{0,2})?\)",v):
+                          line=int(match.group(1));code=maps.get(test_sha,{}).get(line)
+                          if code:sites.add((line,code))
+                  if len(sites)==1:
+                      line,code=sites.pop();out["assertion_site"]={"line":line,"code":code}
+                      # Pinned compiler/ir/assert_fmt.blood:228 diagnostic shape, numeric only.
+                      diffs={tuple(map(int,m.groups())) for v in text for m in re.finditer(r"first diff at byte ([0-9]{1,5}) \(line ([1-9][0-9]{0,3}), col ([1-9][0-9]{0,3})\)",v)}
+                      if len(diffs)==1:
+                          offset,line_no,col=diffs.pop()
+                          if offset<=32768 and line_no<=125 and col<=4096:out["first_diff"]={"byte":offset,"line":line_no,"column":col}
+                  elif len(sites)>1:out["assertion_site_state"]="AMBIGUOUS"
+                  return out
+              except (AssertionError,KeyError,TypeError,ValueError,UnicodeError,RecursionError):
+                  return {"phase":out["phase"],"test_source_sha256":test_sha,"test_exit":out["test_exit"],
+                          "receipt_sha256":digest(raw),"state":"RECEIPT_INVALID_OR_INCOMPLETE","marker_codes_present":[]}
           context={k:os.environ[k] for k in ("GITHUB_REPOSITORY","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_SHA","GITHUB_JOB","EXPECTED_HEAD","BASE")}
           assert context["GITHUB_REPOSITORY"]=="fegome90-cmd/compilador_clinico" and context["GITHUB_RUN_ATTEMPT"]=="1" and context["GITHUB_JOB"]=="publication-native"
           assert context["BASE"]==os.environ["EXPECTED_BASE"]
@@ -284,9 +397,13 @@ jobs:
           r={"status":"NATIVE_GATE_NOT_PASSED","context":context,"steps":outcomes,"prepare_sha256":prepare_hash,
              "candidate":"d85f272ac8199e68d6204557e0b4cbd59f2e86f3","publish_blob":"53bc5dcd650010c9c86c527d3281f896538ccd4a",
              "source_coverage_gate":"BLOCKED_UNVERIFIED_SOURCE_MAPPING","prior_pr32_missing":["E_B:true"],"promotion_eligible":False,"clinical_approved":False}
-          raw_receipt=root/"native-receipt.json"
+          raw_receipt=root/"native-receipt.json";raw_native=None
           if raw_receipt.is_file() and not raw_receipt.is_symlink() and 0 < raw_receipt.stat().st_size <= 1048576:
-              r["native_receipt_sha256"]=digest(bounded(raw_receipt,1048576))
+              raw_native=bounded(raw_receipt,1048576);r["native_receipt_sha256"]=digest(raw_native)
+          if outcomes["AST"]=="failure":
+              phase=phase_scalar(root/"native-phase.txt",{"SETUP","CHECK","LINT","TEST","POSTCHECK","COMPLETE"})
+              rc=phase_scalar(root/"native-exit.txt",{str(i) for i in range(256)})
+              r["native_failure_diagnostic"]=native_diagnostic(raw_native,os.environ["TEST_SHA"],phase,rc)
           # Never upload actual stdout/stderr (including hex), mutation args, raw trace or IR.
           if all(x=="success" for x in outcomes.values()):
               raw=bounded(root/"publication-result.private.json",524288)

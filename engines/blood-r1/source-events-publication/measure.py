@@ -11,7 +11,7 @@ GATE = "BLOCKED_UNVERIFIED_SOURCE_MAPPING"
 CANDIDATE = "d85f272ac8199e68d6204557e0b4cbd59f2e86f3"
 FROZEN_PUBLISH = "53bc5dcd650010c9c86c527d3281f896538ccd4a"
 TRACE_SELECTION = "trace=%file,%process,write,fsync,fdatasync"
-PREPARE_SHA = "102ffbf1c45eb8330d9d421d1e808349d78cf16c81c0a6a19fdefd1672141e0f"
+PREPARE_SHA = "387ee5c25f41708366b7d5ce2c646c7de61e3a8e817bce0aadfb139e1912e8be"
 # Syscall identity must be a full observed row, never a substring from a quoted argument.
 ROW = re.compile(r"^\s*(?:(?:\[pid\s+)?(?P<pid>[1-9][0-9]*)(?:\])?\s+)?(?P<op>[a-z][a-z0-9_]*)\((?P<args>.*)\)\s+=\s+(?P<rc>-?\d+)(?P<tail>.*)$")
 EVENT_FLAGS = frozenset(("O_WRONLY","O_CREAT","O_EXCL","O_NOFOLLOW","O_CLOEXEC"))

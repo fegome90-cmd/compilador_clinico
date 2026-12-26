@@ -94,7 +94,7 @@ def native_test(source, helper):
     anchors,spans,edits,rewritten=rewrite(source)
     # Reuse successful B2 parsing/actual AST lookup helpers, with three extra AST kinds.
     helper=helper[:helper.index("priv fn b2_cleanup")]
-    helper=replacement(helper,'.Try { .. } => kind == "try",','.Try { .. } => kind == "try",\n            .Match { .. } => kind == "match",\n            .Call { .. } => kind == "call",\n            .Fail { .. } => kind == "fail",')
+    helper=replacement(helper,'.Try { .. } => kind == "try",','.Try { .. } => kind == "try",\n            .Match { .. } => kind == "match",\n            .DotCall { member, .. } => kind == "call" && member == "abort",\n            .Fail { .. } => kind == "fail",')
     names=["CREATE","WRITE","TRY","CAUGHT","MATCH","SOME","ABORT","FAIL","COMMIT"]
     inventory="".join(f"{n}\t{spans[n][0]}\t{spans[n][1]}\n" for n in names)
     ast_body="""
@@ -120,9 +120,12 @@ priv fn publication_inventory(text: str) -> str fails { Error } {
     let abort = b2_find(tree, text, "call", ABORT, some_bounds)?
     let failure = b2_find(tree, text, "fail", FAIL, some_bounds)?
     let commit = arms[1].body
-    for id in [create, write, commit] {
-        let .Propagate { operand } = tree.exprs[id.index()].kind else { fail b2_error("not direct propagation") }
-        if !(tree.exprs[operand.index()].kind is .Call { .. }) { fail b2_error("not direct call") }
+    let propagated = [create, write, commit]
+    let members = ["create", "write_all", "commit_durable_staged"]
+    for i in 0u64..propagated.len() {
+        let .Propagate { operand } = tree.exprs[propagated[i].index()].kind else { fail b2_error("not direct propagation") }
+        let .DotCall { member, .. } = tree.exprs[operand.index()].kind else { fail b2_error("not direct dotted call") }
+        if member != members[i] { fail b2_error("wrong publication member") }
     }
     let ids = [create, write, tr, caught, mt, some, abort, failure, commit]
     let names = ["CREATE","WRITE","TRY","CAUGHT","MATCH","SOME","ABORT","FAIL","COMMIT"]
