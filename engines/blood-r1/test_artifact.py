@@ -111,7 +111,7 @@ class ArtifactTests(unittest.TestCase):
         path,digest=self.pack()
         verified=artifact.verify_archive(path,digest,REVISION)
         current=json.loads(verified.manifest)
-        self.assertEqual(current["reviewed_source_commit"],"d85f272ac8199e68d6204557e0b4cbd59f2e86f3")
+        self.assertEqual(current["reviewed_source_commit"],"8a41126b40da38d1414048fefa8cbe0987d4f9c2")
         self.assertEqual(current["python_reference"],"6bd3407724a76ffb30be891b9e6759911c769186")
         self.assertEqual(current["identity_policy"],"strict-A")
         stale={**current,"reviewed_source_commit":"d143172dbacbaa9c645abe3488a9cade1b2fdbf9","python_reference":"36bb1df7096f2e68c3446c0943142d3d2fe90f1f"}

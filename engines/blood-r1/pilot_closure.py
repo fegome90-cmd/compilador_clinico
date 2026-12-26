@@ -24,7 +24,7 @@ MAIN_TREE = "d9c03c356053850bfb7fdb27360c1b7bb4ec4a79"
 DRIVER_BLOB = "e488a3a8c78f183d5fa3549f22a570757dbd5b4b"
 STRICT_A_FILE = "src/clinical_compiler/passes/input_validation.py"
 STRICT_A_BLOB = "cd60bec71e9bbc792d9bbaa8a5bf16dc610522c9"
-ELF_SHA = "29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4"
+ELF_SHA = "7083b698d7fd2a2f11dd3e1bf23ffbf46739fe79c33c6ee763129f9c93b75caa"
 SURFACES = ("stdout", "existing", "absent")
 DOC = b"FC: 72 [present] [monitor synthetic-origin]\nTA: unknown [not_assessed]\n"
 EMPTY_SEED = b'{"terms":[]}'
@@ -259,7 +259,7 @@ def main():
     if opts.candidate is not None:
         binary = opts.candidate.resolve(strict=True)
         raw = binary.read_bytes()
-        assert os.access(binary, os.X_OK) and len(raw) == 625696
+        assert os.access(binary, os.X_OK) and len(raw) == 612768
         assert raw[:6] == b"\x7fELF\x02\x01" and raw[18:20] == b"\x3e\x00"
         assert hashlib.sha256(raw).hexdigest() == ELF_SHA
         backends["native"] = ([str(binary)], None)

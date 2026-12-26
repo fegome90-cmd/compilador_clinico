@@ -14,9 +14,9 @@
       "sha256": "e4f547705d9d9095499c1766310bc2028429645907cf656ab74a80b50c9b7c51"
     },
     {
-      "bytes": 7520,
+      "bytes": 6879,
       "path": "native-r1-candidate/conformance.blood",
-      "sha256": "c3bdf1f1405cda6cc6c1a9f4408af09d198e5ef412fba0fce57c41d2e9839f59"
+      "sha256": "d65b419816ff767550b984aed4a34b42dff39d687f2f3b2f150b7f1f7d59b94b"
     },
     {
       "bytes": 11019,
@@ -145,8 +145,8 @@
   "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
   "production_source": "6bd3407724a76ffb30be891b9e6759911c769186",
   "python_identity_proof_commit": "4ff910bd715a8160b2bda902a986f7aca664c4a4",
-  "reviewed_experimental_binary_sha256": "29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4",
-  "reviewed_experimental_receipt_sha256": "2b036fc2ad909c6958e5d96a9541f4dc96e95b4b1f04734d1ce70ee3a408997f",
-  "reviewed_source_commit": "d85f272ac8199e68d6204557e0b4cbd59f2e86f3",
+  "reviewed_experimental_binary_sha256": "7083b698d7fd2a2f11dd3e1bf23ffbf46739fe79c33c6ee763129f9c93b75caa",
+  "reviewed_experimental_receipt_sha256": "d8a8efdc412ac2fbce93f7bc30fadc477842866ff4dcb5ebb6834164bf77711d",
+  "reviewed_source_commit": "8a41126b40da38d1414048fefa8cbe0987d4f9c2",
   "status": "EXPERIMENTAL_NOT_VALIDATED"
 }
