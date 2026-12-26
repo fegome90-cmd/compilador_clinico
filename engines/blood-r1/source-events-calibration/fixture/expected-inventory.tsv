@@ -1,0 +1,16 @@
+F	same_line	173	251
+B	same_line	183	184	0	1
+B	same_line	188	204	2	3
+B	same_line	209	225	4	5
+F	negate	284	321
+B	negate	293	295	6	7
+F	choose	350	398
+M	choose	356	396	3
+A	choose	0	371	374	8
+A	choose	1	381	384	9
+A	choose	2	391	394	10
+F	elided	431	476
+B	elided	440	441	11	12
+B	elided	445	450	13	14
+F	main	572	1393
+END	15

@@ -1,0 +1,58 @@
+namespace short_probe_b
+
+priv fn rhs(value: bool, mut hits: Vec<u8>) -> bool {
+    hits.push(1u8)
+    value
+}
+
+pub fn same_line(a: bool, b: bool, mut hits: Vec<u8>) -> bool needs { SourceProbeSink } {
+    if (source_probe_bool(0u32, 1u32, a) && source_probe_bool(2u32, 3u32, rhs(b, mut hits))) || source_probe_bool(4u32, 5u32, rhs(b, mut hits)) { true } else { false }
+}
+
+pub fn negate(a: bool) -> bool needs { SourceProbeSink } {
+    if source_probe_bool(6u32, 7u32, !a) { true } else { false }
+}
+
+pub fn choose(n: u8) -> u8 needs { SourceProbeSink } {
+    match n { 0 => { source_probe_arm(8u32); 7u8 }, 1 => { source_probe_arm(9u32); 7u8 }, _ => { source_probe_arm(10u32); 9u8 } }
+}
+
+pub fn elided(a: bool) -> bool needs { SourceProbeSink } {
+    if source_probe_bool(11u32, 12u32, a) && source_probe_bool(13u32, 14u32, false) { true } else { false }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } { provide { SourceProbeSink } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Process.exit(2) }
+    let a = args[1] == "1"
+    let b = args[2] == "1"
+    if args[0] == "same" {
+        let hits = Vec.new<u8>()
+        let value = if same_line(a, b, mut hits) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}:${hits.len()}\n")?
+    } else if args[0] == "not" {
+        let value = if negate(a) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}\n")?
+    } else if args[0] == "match" {
+        let n = if args[1] == "0" { 0u8 } else if args[1] == "1" { 1u8 } else { 2u8 }
+        std.sys.Stdio.write_out("${choose(n)}\n")?
+    } else if args[0] == "elide" {
+        let value = if elided(a) { "1" } else { "0" }
+        std.sys.Stdio.write_out("${value}\n")?
+    } else {
+        std.sys.Process.exit(2)
+    }
+} }
+
+extern service SourceProbeSink {
+    fn hit(id: u32) = "blood_source_probe_b_hit"
+}
+
+priv fn source_probe_bool(false_id: u32, true_id: u32, value: bool) -> bool needs { SourceProbeSink } {
+    SourceProbeSink.hit(if value { true_id } else { false_id })
+    value
+}
+
+priv fn source_probe_arm(id: u32) needs { SourceProbeSink } {
+    SourceProbeSink.hit(id)
+}

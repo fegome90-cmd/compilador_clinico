@@ -1,0 +1,164 @@
+/// Fixture-only native test. No executable root or host I/O; not a general source inventory exporter.
+namespace blood.rewrite
+
+priv struct BProbe {
+    edits: Vec<SpanEdit> = []
+    rows: str = ""
+    observed_exprs: Vec<u64> = []
+    next: u32 = 0u32
+}
+
+priv fn b_probe_error(message: str) -> Error {
+    Error { kind: .Syntax, message: message.clone() }
+}
+
+priv fn b_probe_parse(text: str) -> blood.Surface fails { Error } {
+    try { blood.parse(text)? } catch { blood.Rejected { .. } => fail b_probe_error("fixture syntax rejected") }
+}
+
+priv fn b_probe_claim(id: blood.SurfaceExprId, mut state: BProbe) fails { Error } {
+    let index = id.index()
+    for i in 0..state.observed_exprs.len() {
+        if state.observed_exprs[i] == index { fail b_probe_error("duplicate original expression identity") }
+    }
+    state.observed_exprs.push(index)
+}
+
+priv fn b_probe_span(tree: blood.Surface, id: blood.SurfaceExprId, text: str) -> blood.TextSpan fails { Error } {
+    if id.index() >= tree.exprs.len() { fail b_probe_error("bad surface expression id") }
+    let span = tree.exprs[id.index()].span
+    let lo = span.lo.to_u64()
+    let hi = span.hi.to_u64()
+    if lo >= hi || hi > text.len() || !is_edit_boundary(text, lo) || !is_edit_boundary(text, hi) {
+        fail b_probe_error("invalid original expression span")
+    }
+    span
+}
+
+priv fn b_probe_leaf(tree: blood.Surface, id: blood.SurfaceExprId, text: str, name: str, mut state: BProbe, depth: u32) fails { Error } {
+    if depth > 16u32 { fail b_probe_error("fixture expression bound") }
+    let span = b_probe_span(tree, id, text)?
+    match tree.exprs[id.index()].kind {
+        .Binary { op: std.meta.BinOp.And, lhs, rhs } | .Binary { op: std.meta.BinOp.Or, lhs, rhs } => {
+            b_probe_leaf(tree, lhs, text, name, mut state, depth + 1u32)?
+            b_probe_leaf(tree, rhs, text, name, mut state, depth + 1u32)?
+            return
+        }
+        .Path { .. } | .Call { .. } => ()
+        .Unary { op: std.meta.UnOp.Not, operand } => {
+            let _ = b_probe_span(tree, operand, text)?
+            if !(tree.exprs[operand.index()].kind is .Path { .. }) {
+                fail b_probe_error("non-leaf negation excluded in this fixture")
+            }
+        }
+        .Lit { spelling } => {
+            if spelling != "true" && spelling != "false" { fail b_probe_error("non-boolean literal leaf") }
+        }
+        _ => fail b_probe_error("unsupported fixture condition; no rewrite")
+    }
+    let lo = span.lo.to_u64()
+    let hi = span.hi.to_u64()
+    if state.next > 62u32 { fail b_probe_error("fixture outcome bound") }
+    let f = state.next
+    let t = f + 1u32
+    state.next += 2u32
+    b_probe_claim(id, mut state)?
+    state.rows.push("B\t$name\t$lo\t$hi\t$f\t$t\n")
+    state.edits.push(SpanEdit { lo, hi, after: "source_probe_bool(${f}u32, ${t}u32, ${text[lo..hi]})" })
+}
+
+priv fn b_probe_match(tree: blood.Surface, id: blood.SurfaceExprId, text: str, name: str, mut state: BProbe) fails { Error } {
+    let span = b_probe_span(tree, id, text)?
+    let .Match { arms, .. } = tree.exprs[id.index()].kind else { fail b_probe_error("expected source match") }
+    if arms.is_empty() || arms.len() > 8 { fail b_probe_error("fixture arm bound") }
+    b_probe_claim(id, mut state)?
+    state.rows.push("M\t$name\t${span.lo}\t${span.hi}\t${arms.len()}\n")
+    for i in 0u64..arms.len() {
+        let arm = arms[i]
+        if arm.guard is .Some(_) || arm.pat.index() >= tree.pats.len() {
+            fail b_probe_error("guard or invalid pattern excluded in fixture")
+        }
+        match tree.pats[arm.pat.index()].kind {
+            .Lit { .. } | .Wildcard => ()
+            _ => fail b_probe_error("complex pattern excluded in fixture")
+        }
+        let b = b_probe_span(tree, arm.body, text)?
+        if !(tree.exprs[arm.body.index()].kind is .Lit { .. }) {
+            fail b_probe_error("non-literal match body excluded in fixture")
+        }
+        if state.next >= 64u32 { fail b_probe_error("fixture outcome bound") }
+        let outcome = state.next
+        state.next += 1u32
+        let lo = b.lo.to_u64()
+        let hi = b.hi.to_u64()
+        b_probe_claim(arm.body, mut state)?
+        state.rows.push("A\t$name\t$i\t$lo\t$hi\t$outcome\n")
+        state.edits.push(SpanEdit { lo, hi, after: "{ source_probe_arm(${outcome}u32); ${text[lo..hi]} }" })
+    }
+}
+
+priv const B_PROBE_HELPERS: str = "\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n\npriv fn source_probe_bool(false_id: u32, true_id: u32, value: bool) -> bool needs { SourceProbeSink } {\n    SourceProbeSink.hit(if value { true_id } else { false_id })\n    value\n}\n\npriv fn source_probe_arm(id: u32) needs { SourceProbeSink } {\n    SourceProbeSink.hit(id)\n}\n"
+
+priv fn b_probe_fixture(text: str) -> (str, str) fails { Error } {
+    let tree = b_probe_parse(text)?
+    if tree.ns != "short_probe_b" || tree.scopes.len() != 0 {
+        fail b_probe_error("unexpected fixture namespace")
+    }
+    let state = BProbe {}
+    let seen = Set.new<str>()
+    for item in tree.items {
+        let name = item.name
+        if name == "rhs" { continue }
+        if !(name == "same_line" || name == "negate" || name == "choose" || name == "elided" || name == "main") {
+            fail b_probe_error("unexpected fixture declaration")
+        }
+        if seen.contains(name) { fail b_probe_error("duplicate fixture definition") }
+        seen.insert(name.clone())
+        let .Fn { body, needs_row, .. } = item.kind else { fail b_probe_error("expected fixture function") }
+        let b = b_probe_span(tree, body, text)?
+        let lo = b.lo.to_u64()
+        let hi = b.hi.to_u64()
+        if text.byte(lo) != '{' || text.byte(hi - 1) != '}' {
+            fail b_probe_error("expected explicit braced function body")
+        }
+        if item.span.lo.to_u64() >= lo || item.span.hi.to_u64() < hi || item.span.hi.to_u64() > text.len() {
+            fail b_probe_error("invalid original function span")
+        }
+        state.rows.push("F\t$name\t$lo\t$hi\n")
+        if name == "main" {
+            state.edits.push(SpanEdit { lo, hi, after: "{ provide { SourceProbeSink } ${text[lo..hi]} }" })
+            continue
+        }
+        if needs_row is .Some(_) { fail b_probe_error("expected pure original fixture function") }
+        let .Block { stmts, tail } = tree.exprs[body.index()].kind else { fail b_probe_error("expected function block") }
+        if !stmts.is_empty() { fail b_probe_error("unexpected fixture body statements") }
+        let .Some(root) = tail else { fail b_probe_error("missing fixture body tail") }
+        let _ = b_probe_span(tree, root, text)?
+        if name == "choose" {
+            b_probe_match(tree, root, text, name, mut state)?
+        } else {
+            let .If { cond, .. } = tree.exprs[root.index()].kind else { fail b_probe_error("expected if root") }
+            b_probe_leaf(tree, cond, text, name, mut state, 0u32)?
+        }
+        state.edits.push(SpanEdit { lo, hi: lo, after: "needs { SourceProbeSink } " })
+    }
+    if seen.len() != 5 || state.observed_exprs.len() != 10 || state.next != 15u32 { fail b_probe_error("missing fixture scope") }
+    state.rows.push("END\t${state.next}\n")
+    state.edits.push(SpanEdit { lo: text.len(), hi: text.len(), after: B_PROBE_HELPERS })
+    let BProbe { edits, rows, .. } = move state
+    let rewritten = apply_span_edits(text, move edits)?
+    let _ = b_probe_parse(rewritten)?
+    (move rows, rewritten)
+}
+
+
+priv const CAL_ORIGINAL: str = "namespace short_probe_b\n\npriv fn rhs(value: bool, mut hits: Vec<u8>) -> bool {\n    hits.push(1u8)\n    value\n}\n\npub fn same_line(a: bool, b: bool, mut hits: Vec<u8>) -> bool {\n    if (a && rhs(b, mut hits)) || rhs(b, mut hits) { true } else { false }\n}\n\npub fn negate(a: bool) -> bool {\n    if !a { true } else { false }\n}\n\npub fn choose(n: u8) -> u8 {\n    match n { 0 => 7u8, 1 => 7u8, _ => 9u8 }\n}\n\npub fn elided(a: bool) -> bool {\n    if a && false { true } else { false }\n}\n\npub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {\n    let args = std.os.args()\n    if args.len() != 3 { std.sys.Process.exit(2) }\n    let a = args[1] == \"1\"\n    let b = args[2] == \"1\"\n    if args[0] == \"same\" {\n        let hits = Vec.new<u8>()\n        let value = if same_line(a, b, mut hits) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}:$${hits.len()}\\n\")?\n    } else if args[0] == \"not\" {\n        let value = if negate(a) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}\\n\")?\n    } else if args[0] == \"match\" {\n        let n = if args[1] == \"0\" { 0u8 } else if args[1] == \"1\" { 1u8 } else { 2u8 }\n        std.sys.Stdio.write_out(\"$${choose(n)}\\n\")?\n    } else if args[0] == \"elide\" {\n        let value = if elided(a) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}\\n\")?\n    } else {\n        std.sys.Process.exit(2)\n    }\n}\n"
+priv const CAL_INVENTORY: str = "F\tsame_line\t173\t251\nB\tsame_line\t183\t184\t0\t1\nB\tsame_line\t188\t204\t2\t3\nB\tsame_line\t209\t225\t4\t5\nF\tnegate\t284\t321\nB\tnegate\t293\t295\t6\t7\nF\tchoose\t350\t398\nM\tchoose\t356\t396\t3\nA\tchoose\t0\t371\t374\t8\nA\tchoose\t1\t381\t384\t9\nA\tchoose\t2\t391\t394\t10\nF\telided\t431\t476\nB\telided\t440\t441\t11\t12\nB\telided\t445\t450\t13\t14\nF\tmain\t572\t1393\nEND\t15\n"
+priv const CAL_REWRITTEN: str = "namespace short_probe_b\n\npriv fn rhs(value: bool, mut hits: Vec<u8>) -> bool {\n    hits.push(1u8)\n    value\n}\n\npub fn same_line(a: bool, b: bool, mut hits: Vec<u8>) -> bool needs { SourceProbeSink } {\n    if (source_probe_bool(0u32, 1u32, a) && source_probe_bool(2u32, 3u32, rhs(b, mut hits))) || source_probe_bool(4u32, 5u32, rhs(b, mut hits)) { true } else { false }\n}\n\npub fn negate(a: bool) -> bool needs { SourceProbeSink } {\n    if source_probe_bool(6u32, 7u32, !a) { true } else { false }\n}\n\npub fn choose(n: u8) -> u8 needs { SourceProbeSink } {\n    match n { 0 => { source_probe_arm(8u32); 7u8 }, 1 => { source_probe_arm(9u32); 7u8 }, _ => { source_probe_arm(10u32); 9u8 } }\n}\n\npub fn elided(a: bool) -> bool needs { SourceProbeSink } {\n    if source_probe_bool(11u32, 12u32, a) && source_probe_bool(13u32, 14u32, false) { true } else { false }\n}\n\npub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } { provide { SourceProbeSink } {\n    let args = std.os.args()\n    if args.len() != 3 { std.sys.Process.exit(2) }\n    let a = args[1] == \"1\"\n    let b = args[2] == \"1\"\n    if args[0] == \"same\" {\n        let hits = Vec.new<u8>()\n        let value = if same_line(a, b, mut hits) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}:$${hits.len()}\\n\")?\n    } else if args[0] == \"not\" {\n        let value = if negate(a) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}\\n\")?\n    } else if args[0] == \"match\" {\n        let n = if args[1] == \"0\" { 0u8 } else if args[1] == \"1\" { 1u8 } else { 2u8 }\n        std.sys.Stdio.write_out(\"$${choose(n)}\\n\")?\n    } else if args[0] == \"elide\" {\n        let value = if elided(a) { \"1\" } else { \"0\" }\n        std.sys.Stdio.write_out(\"$${value}\\n\")?\n    } else {\n        std.sys.Process.exit(2)\n    }\n} }\n\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n\npriv fn source_probe_bool(false_id: u32, true_id: u32, value: bool) -> bool needs { SourceProbeSink } {\n    SourceProbeSink.hit(if value { true_id } else { false_id })\n    value\n}\n\npriv fn source_probe_arm(id: u32) needs { SourceProbeSink } {\n    SourceProbeSink.hit(id)\n}\n"
+
+test "B-min fixture native calibration" {
+    // Only original input crosses the helper boundary. Oracles below are independent literals.
+    let (actual_inventory, actual_rewritten) = b_probe_fixture(CAL_ORIGINAL)?
+    assert actual_inventory == CAL_INVENTORY
+    assert actual_rewritten == CAL_REWRITTEN
+}
