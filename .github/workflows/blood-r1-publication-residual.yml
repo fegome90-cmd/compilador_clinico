@@ -1,0 +1,341 @@
+# One-shot, draft-only residual verification. No public artifacts or raw runner logs.
+# Public Actions output is limited to fixed step names and one bounded synthetic receipt.
+name: Blood R1 publication residual (experimental, no promotion)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  publication-residual:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.action == 'opened' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-publication-residual' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      BASE: be29ea42e2496cb5908e6024d07fbe9f43998065
+      HISTORY: ae083123372e8b18b869ad0dbc133a4f8c482166
+      HELPER: bbe717d31674499490f564cda5234d77a4ee7849
+      SOURCE: d85f272ac8199e68d6204557e0b4cbd59f2e86f3
+      PROVEN_ELF: 29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4
+      COMPILER_SHA: 94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654
+      TEST_SHA: d95a21df8b5ac9bb0e0d89fe77fd02e106dff73ae3077488babbd1d0bb63dcfc
+      PYTHON_VERSION: "3.12.14"
+      PYTHONDONTWRITEBYTECODE: "1"
+      UV_COMPILE_BYTECODE: "0"
+
+    steps:
+      - name: Checkout exact same-repository draft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify immutable sources and exact additions-only scope
+        id: scope
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_BASE" = "$BASE"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git cat-file -p HEAD | grep -c '^parent ')" = 1
+          test "$(git rev-list --count "$BASE"..HEAD)" = 1
+          test "$(git rev-parse "$BASE^{tree}")" = d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+          test "$(git rev-parse "$HISTORY^{tree}")" = 94beb8564836e08512f19134ad366808ca5b7899
+          test "$(git rev-parse "$HELPER^{tree}")" = a1aa22f23c0b63557d71a0f88135289206a4e6fc
+          test "$(git rev-parse "$SOURCE^{tree}")" = a3a5981c18edbfa55f2e9b8468e7e58345dab784
+          test -z "$(git status --porcelain)"
+          git diff --check "$BASE" HEAD >/dev/null
+          git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD >/dev/null
+          ROOT="$RUNNER_TEMP/blood-r1-publication-residual"
+          test ! -e "$ROOT"
+          mkdir -m 700 "$ROOT" "$ROOT/history" "$ROOT/source" "$ROOT/probe-source" "$ROOT/private"
+          cat <<'SCOPE' > "$ROOT/private/scope"
+          .github/workflows/blood-r1-publication-residual.yml
+          engines/blood-r1/publication_residual.py
+          SCOPE
+          git diff --no-renames --name-only "$BASE" HEAD | LC_ALL=C sort > "$ROOT/private/actual-scope"
+          cmp -s "$ROOT/private/scope" "$ROOT/private/actual-scope"
+          while IFS= read -r p; do
+            test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1)" = "100644"
+          done < "$ROOT/private/scope"
+          TEST="$GITHUB_WORKSPACE/engines/blood-r1/publication_residual.py"
+          test "$(git hash-object "$TEST")" = 2d21e43f4349eb3897338c229ca796f28f4a06cb
+          test "$(sha256sum "$TEST" | cut -d' ' -f1)" = "$TEST_SHA"
+          DIR=engines/blood-r1
+          git diff --exit-code --no-renames "$SOURCE" "$BASE" -- "$DIR/native-r1-candidate" "$DIR/publication_trace.py" >/dev/null
+          test "$(git rev-parse "$BASE:$DIR/artifact.py")" = f4efd2ce2fd17b43f0042ce08118df9efdcdd412
+          test "$(git rev-parse "$BASE:$DIR/source-manifest.json")" = 11d8765f12bfca4fe99e8e9d0f8663c0d3bd6918
+          test "$(git rev-parse "$BASE:$DIR/publication_trace.py")" = a49d01d3dbc34004a8e0bcd60c231d0f4878c7fb
+          test "$(git rev-parse "$BASE:$DIR/native-r1-candidate/publish.blood")" = 53bc5dcd650010c9c86c527d3281f896538ccd4a
+          test "$(git rev-parse "$BASE:src/clinical_compiler/cli.py")" = 42c48dcf66287630ea5e76b1d445f36519ad2146
+          git archive "$BASE" -- "$DIR/artifact.py" "$DIR/source-manifest.json" "$DIR/native-r1-candidate" \
+            "$DIR/differential_current.py" "$DIR/publication_trace.py" "$DIR/portable-contract-proposal.md" "$DIR/portable-goldens.json" \
+            "$DIR/portable_parity.py" "$DIR/portable_help.py" "$DIR/policy-a-experiment/manifest.json" \
+            "$DIR/policy-a-experiment/policy_a_differential.py" | tar -x -C "$ROOT/source"
+          git archive "$HISTORY" -- blood-output/package.blood blood-output/probe.blood blood-output/publish.blood blood-output/test_output.py \
+            tests/golden/scenarios/pc1_unassessed_fc.document.txt tests/golden/scenarios/pc2_assessed_absence_ta.document.txt tests/golden/scenarios/standard_mixed.document.txt | tar -x -C "$ROOT/history"
+          cp "$ROOT/history/blood-output/package.blood" "$ROOT/history/blood-output/probe.blood" "$ROOT/probe-source/"
+          cp "$ROOT/source/$DIR/native-r1-candidate/publish.blood" "$ROOT/probe-source/publish.blood"
+          cmp -s "$ROOT/probe-source/publish.blood" "$ROOT/history/blood-output/publish.blood"
+          git show "$HELPER:engines/blood-r1/source-events-calibration/safe_extract.py" > "$ROOT/private/safe_extract.py"
+          test "$(git hash-object "$ROOT/private/safe_extract.py")" = 16359633918d9b9d656ceb2d41b6b78d06bc22cc
+          test "$(sha256sum "$ROOT/private/safe_extract.py" | cut -d' ' -f1)" = 986c6ee3a19825de6b2db4ee20de7b88e5c872b70f4e4db4c6f2b7e3c9f9ba0f
+          printf 'RESIDUAL_ROOT=%s\nRESIDUAL_TEST=%s\n' "$ROOT" "$TEST" >> "$GITHUB_ENV"
+          # Pinned helpers are imported only as code, not their tests/native suite.
+          python3 -I -B - "$TEST" "$GITHUB_WORKSPACE" "$ROOT/history" "$ROOT/probe-source" <<'PY' > "$ROOT/private/source-pins.log" 2>&1
+          import runpy, sys
+          from pathlib import Path
+          helper=runpy.run_path(sys.argv[1])
+          helper["source_pins"](*map(Path,sys.argv[2:]))
+          PY
+          python3 -I -B -c 'import sys;sys.path.insert(0,sys.argv[1]);import artifact;artifact.verify_sources()' "$ROOT/source/$DIR" > "$ROOT/private/staged-pins.log" 2>&1
+          test -z "$(find "$ROOT/source" "$ROOT/history" "$ROOT/probe-source" "$GITHUB_WORKSPACE/src" -type f -name '*.pyc' -print -quit)"
+
+      - name: Set up exact interpreter (existing lockfile)
+        id: uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "3.12.14"
+          enable-cache: false
+
+      - name: Isolate Python reference and verify pinned compiler archive
+        id: runner
+        run: |
+          set -euo pipefail
+          ROOT="$RESIDUAL_ROOT"
+          uv python install "$PYTHON_VERSION" > "$ROOT/private/uv-python.log" 2>&1
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -I -B -c 'import sys,tarfile; assert sys.version_info[:3]==(3,12,14) and hasattr(tarfile,"data_filter")'
+          CLANG=$(realpath -e "$(command -v clang-18)")
+          "$CLANG" --version | grep -q 'clang version 18\.'
+          command -v strace >/dev/null
+          strace -qq -e trace=none -o "$ROOT/private/strace-preflight" /bin/true >/dev/null 2>&1
+          test ! -e "$ROOT/reference-venv"
+          test -z "$(find "$GITHUB_WORKSPACE/src" -type f -name '*.pyc' -print -quit)"
+          env -u PYTHONPATH -u PYTHONHOME UV_PROJECT_ENVIRONMENT="$ROOT/reference-venv" UV_CACHE_DIR="$ROOT/uv-cache" \
+            uv sync --locked --python "$PYTHON_BIN" > "$ROOT/private/uv-sync.log" 2>&1
+          REF="$ROOT/reference-venv/bin/python"
+          env -u PYTHONPATH -u PYTHONHOME "$REF" -I -B - "$GITHUB_WORKSPACE" <<'PY' > "$ROOT/private/reference-pins.log" 2>&1
+          import hashlib, importlib.util, sys
+          from pathlib import Path
+          assert sys.version_info[:3]==(3,12,14)
+          expected=(Path(sys.argv[1])/"src/clinical_compiler/cli.py").resolve(strict=True)
+          spec=importlib.util.find_spec("clinical_compiler.cli")
+          assert spec and spec.origin and Path(spec.origin).resolve(strict=True)==expected
+          raw=expected.read_bytes()
+          assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()=="42c48dcf66287630ea5e76b1d445f36519ad2146"
+          assert not list(expected.parent.rglob("*.pyc"))
+          PY
+          (
+            cd "$ROOT"
+            curl --fail --silent --show-error --location --retry 0 --connect-timeout 20 --max-time 240 --max-filesize 134322005 \
+              https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood.tgz
+            "$PYTHON_BIN" -I -B private/safe_extract.py blood.tgz tools 134322005 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+            test -x tools/blood && test -s tools/std-store/sysroot.k2
+            test "$(sha256sum tools/blood | cut -d' ' -f1)" = "$COMPILER_SHA"
+            tools/blood -V | grep -qF '0.0.23'
+          ) > "$ROOT/private/compiler.log" 2>&1
+          printf 'PYTHON_BIN=%s\nREF=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$REF" "$CLANG" >> "$GITHUB_ENV"
+
+      - name: Build exact native candidate and isolated historical typed probe
+        id: build
+        run: |
+          set -euo pipefail
+          ROOT="$RESIDUAL_ROOT"
+          BIN="$ROOT/tools/blood"
+          ENGINE="$ROOT/source/engines/blood-r1"
+          (
+            mkdir -m 700 "$ROOT/candidate-home" "$ROOT/probe-home"
+            export HOME="$ROOT/candidate-home" BLOOD_CACHE_DIR="$ROOT/candidate-cache" BLOOD_STD_STORE="$ROOT/tools/std-store"
+            cd "$ENGINE/native-r1-candidate"
+            "$BIN" --db "$ROOT/candidate-db" check
+            "$BIN" --db "$ROOT/candidate-db" lint
+            "$BIN" --db "$ROOT/candidate-db" build -o "$ROOT/candidate-elf"
+            test "$(sha256sum "$ROOT/candidate-elf" | cut -d' ' -f1)" = "$PROVEN_ELF"
+            readelf -d "$ROOT/candidate-elf" > "$ROOT/private/candidate-linkage"
+            if grep -Eq 'libpython|\((RPATH|RUNPATH)\)' "$ROOT/private/candidate-linkage"; then exit 1; fi
+            export HOME="$ROOT/probe-home" BLOOD_CACHE_DIR="$ROOT/probe-cache"
+            cd "$ROOT/probe-source"
+            "$BIN" --db "$ROOT/probe-db" check
+            "$BIN" --db "$ROOT/probe-db" lint
+            "$BIN" --db "$ROOT/probe-db" build -o "$ROOT/probe-elf"
+            readelf -d "$ROOT/probe-elf" > "$ROOT/private/probe-linkage"
+            if grep -Eq 'libpython|\((RPATH|RUNPATH)\)' "$ROOT/private/probe-linkage"; then exit 1; fi
+            "$PYTHON_BIN" -I -B - "$ENGINE" "$ROOT/candidate-elf" "$ROOT/probe-elf" <<'PY'
+          import struct,sys
+          from pathlib import Path
+          sys.path.insert(0,sys.argv[1])
+          import artifact
+          artifact.verify_sources()
+          candidate=artifact.read_regular(Path(sys.argv[2]),artifact.MAX_BINARY_BYTES,"staged candidate ELF")
+          artifact.verify_elf(candidate)
+          probe=artifact.read_regular(Path(sys.argv[3]),artifact.MAX_BINARY_BYTES,"fresh typed probe ELF")
+          def verify_probe_format(binary):
+              # Independent format-only check for the distinct test-only probe.
+              # Never alter the original candidate's pinned digest guard.
+              assert 64 <= len(binary) <= artifact.MAX_BINARY_BYTES
+              assert binary[:7]==b"\x7fELF\x02\x01\x01"
+              kind,machine,version=struct.unpack_from("<HHI",binary,16)
+              phoff=struct.unpack_from("<Q",binary,32)[0]
+              ehsize,phentsize,phnum=struct.unpack_from("<HHH",binary,52)
+              assert kind in (2,3) and machine==62 and version==1
+              assert ehsize==64 and phentsize==56 and phnum>0
+              assert phoff>=64 and phoff+phentsize*phnum<=len(binary)
+              assert artifact.sha256(binary)!=artifact.PROVEN_BINARY_SHA256
+          verify_probe_format(probe)
+          PY
+            "$PYTHON_BIN" -I -B - "$RESIDUAL_TEST" "$GITHUB_WORKSPACE" "$ROOT/history" "$ROOT/probe-source" <<'PY'
+          import runpy,sys
+          from pathlib import Path
+          runpy.run_path(sys.argv[1])["source_pins"](*map(Path,sys.argv[2:]))
+          PY
+          ) > "$ROOT/private/build.log" 2>&1
+          test -x "$ROOT/candidate-elf" && test -x "$ROOT/probe-elf"
+          DIGEST=$(sha256sum "$ROOT/probe-elf" | cut -d' ' -f1)
+          test "$DIGEST" != "$PROVEN_ELF"
+          printf '%s\n' "$DIGEST" > "$ROOT/private/probe-sha"
+          printf 'PROBE_SHA=%s\n' "$DIGEST" >> "$GITHUB_ENV"
+
+      - name: Verify only the 6 integrated and 8 typed or byte residual cases
+        id: measure
+        run: |
+          set -euo pipefail
+          ROOT="$RESIDUAL_ROOT"
+          test "$(sha256sum "$ROOT/candidate-elf" | cut -d' ' -f1)" = "$PROVEN_ELF"
+          test "$(sha256sum "$ROOT/probe-elf" | cut -d' ' -f1)" = "$PROBE_SHA"
+          test "$(sha256sum "$RESIDUAL_TEST" | cut -d' ' -f1)" = "$TEST_SHA"
+          # The reviewed exact harness runs eight Python references, six full
+          # candidate invocations and eight direct typed/byte probe invocations.
+          # No full native/portable/strict-A/publication suite is invoked.
+          if env -u PYTHONPATH -u PYTHONHOME "$REF" -I -B "$RESIDUAL_TEST" --run --main "$GITHUB_WORKSPACE" --history "$ROOT/history" \
+            --candidate "$ROOT/candidate-elf" --probe "$ROOT/probe-elf" --probe-source "$ROOT/probe-source" --probe-sha "$PROBE_SHA" \
+            > "$ROOT/private/result.private.json" 2> "$ROOT/private/measure.stderr"; then
+            printf '0\n' > "$ROOT/private/measure-exit"
+          else
+            rc=$?
+            printf '%s\n' "$rc" > "$ROOT/private/measure-exit"
+            exit "$rc"
+          fi
+
+      - name: Verify application, staged source, reference and binaries intact
+        id: intact
+        if: ${{ !cancelled() && steps.scope.outcome == 'success' }}
+        env:
+          BUILD_OUTCOME: "${{ steps.build.outcome }}"
+          RUNNER_OUTCOME: "${{ steps.runner.outcome }}"
+        run: |
+          set -euo pipefail
+          ROOT="$RESIDUAL_ROOT"
+          git diff --exit-code HEAD >/dev/null
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(sha256sum "$RESIDUAL_TEST" | cut -d' ' -f1)" = "$TEST_SHA"
+          python3 -I -B - "$RESIDUAL_TEST" "$GITHUB_WORKSPACE" "$ROOT/history" "$ROOT/probe-source" <<'PY' > "$ROOT/private/final-pins.log" 2>&1
+          import runpy,sys
+          from pathlib import Path
+          runpy.run_path(sys.argv[1])["source_pins"](*map(Path,sys.argv[2:]))
+          PY
+          python3 -I -B -c 'import sys;sys.path.insert(0,sys.argv[1]);import artifact;artifact.verify_sources()' "$ROOT/source/engines/blood-r1" > "$ROOT/private/final-staged-pins.log" 2>&1
+          test -z "$(find "$ROOT/source" "$ROOT/history" "$ROOT/probe-source" "$GITHUB_WORKSPACE/src" -type f -name '*.pyc' -print -quit)"
+          if test "$RUNNER_OUTCOME" = success; then
+            test "$(sha256sum "$ROOT/tools/blood" | cut -d' ' -f1)" = "$COMPILER_SHA"
+          fi
+          if test "$BUILD_OUTCOME" = success; then
+            test "$(sha256sum "$ROOT/candidate-elf" | cut -d' ' -f1)" = "$PROVEN_ELF"
+            test "$(sha256sum "$ROOT/probe-elf" | cut -d' ' -f1)" = "$PROBE_SHA"
+            test "$(cat "$ROOT/private/probe-sha")" = "$PROBE_SHA"
+          fi
+
+      - name: Emit one bounded synthetic receipt (no artifacts)
+        if: ${{ !cancelled() }}
+        id: evidence
+        env:
+          SCOPE_OUTCOME: "${{ steps.scope.outcome }}"
+          UV_OUTCOME: "${{ steps.uv.outcome }}"
+          RUNNER_OUTCOME: "${{ steps.runner.outcome }}"
+          BUILD_OUTCOME: "${{ steps.build.outcome }}"
+          MEASURE_OUTCOME: "${{ steps.measure.outcome }}"
+          INTACT_OUTCOME: "${{ steps.intact.outcome }}"
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,re,sys
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"blood-r1-publication-residual"/"private"
+          def strict(items):
+              out={}
+              for k,v in items:
+                  assert k not in out
+                  out[k]=v
+              return out
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def h(s):
+              assert isinstance(s,str) and re.fullmatch("[a-f0-9]{64}",s)
+              return s
+          def bounded(p,n):
+              assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=n
+              b=p.read_bytes();assert 0<len(b)<=n
+              return b
+          context={k:os.environ[k] for k in ("GITHUB_REPOSITORY","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_JOB","GITHUB_SHA","EXPECTED_HEAD","BASE")}
+          assert context["GITHUB_REPOSITORY"]=="fegome90-cmd/compilador_clinico" and context["GITHUB_JOB"]=="publication-residual" and context["GITHUB_RUN_ATTEMPT"]=="1"
+          assert context["BASE"]==os.environ["EXPECTED_BASE"]=="be29ea42e2496cb5908e6024d07fbe9f43998065"
+          assert all(re.fullmatch("[a-f0-9]{40}",context[k]) for k in ("GITHUB_SHA","EXPECTED_HEAD","BASE"))
+          assert re.fullmatch("[1-9][0-9]*",context["GITHUB_RUN_ID"])
+          outcomes={k:os.environ[k+"_OUTCOME"] for k in ("SCOPE","UV","RUNNER","BUILD","MEASURE","INTACT")}
+          assert all(v in {"success","failure","skipped","cancelled"} for v in outcomes.values())
+          r={"schema":"blood_r1_publication_residual_receipt_v1","context":context,"steps":outcomes,
+             "status":"PUBLICATION_RESIDUAL_NOT_PASSED","historical_head":"ae083123372e8b18b869ad0dbc133a4f8c482166",
+             "publisher_blob":"53bc5dcd650010c9c86c527d3281f896538ccd4a","test_sha256":h(os.environ["TEST_SHA"]),
+             "source_coverage_gate":"BLOCKED_UNVERIFIED_SOURCE_MAPPING","prior_pr32_missing":["E_B:true"],"clinical_approved":False,"promotion_eligible":False}
+          integrated=[("write",70,False,True),("file-sync",70,False,True),("rename",70,False,True),
+                      ("directory-sync",70,True,True),("symlink-relative-unicode",0,True,False),("directory-relative-unicode",70,False,False)]
+          typed=[("typed-write","Io"),("typed-file-sync","Sync"),("typed-rename","Rename"),("typed-directory-sync","SyncDir")]
+          payloads=[("pc1_unassessed_fc.document.txt",62,"31d58796158fc876dc49434008586788938b0d9b5b46a9368ab37aac7ccddb99"),
+                    ("pc2_assessed_absence_ta.document.txt",73,"6387f1afe79e6c20ec6f828e323ff45ea9c46207cea7f0e7327b4ca604dad909"),
+                    ("standard_mixed.document.txt",68,"e7b5b03fa6d9f150c081684846fb481b7dfda02ebdd24992a7fba164c88b8abc"),
+                    ("long-utf8",90000,"dbe7a8ed5ca47b3b15abd5755a5fc3844a656a323b21d187215e291e5f9dc4b1")]
+          known={v[0] for v in integrated+typed+payloads}
+          classes={"AssertionError","ValueError","OSError","TimeoutExpired","ModuleNotFoundError","OtherError"}
+          try:
+              assert r["test_sha256"]=="d95a21df8b5ac9bb0e0d89fe77fd02e106dff73ae3077488babbd1d0bb63dcfc"
+              raw=bounded(root/"result.private.json",16384)
+              q=json.loads(raw,object_pairs_hook=strict)
+              if outcomes["MEASURE"]=="failure":
+                  assert set(q) in ({"status","failure_class","source_coverage_gate"},{"status","case","failure_class","source_coverage_gate"})
+                  assert q["status"]=="PUBLICATION_RESIDUAL_NOT_PASSED" and q["source_coverage_gate"]==r["source_coverage_gate"] and q["failure_class"] in classes
+                  if "case" in q:assert q["case"] in known
+                  r.update({"failure_class":q["failure_class"],"failure_case":q.get("case"),"private_result_sha256":digest(raw)})
+              elif all(v=="success" for v in outcomes.values()):
+                  assert set(q)=={"status","current_main","historical_head","source_blob","native_elf_sha256","direct_probe_elf_sha256","integrated_cases","isolated_source_only","source_coverage_gate","prior_pr32_missing","clinical_approved"}
+                  assert q["status"]=="PUBLICATION_RESIDUAL_PASS_SCOPED" and q["current_main"]==context["BASE"] and q["historical_head"]==r["historical_head"] and q["source_blob"]==r["publisher_blob"]
+                  assert q["source_coverage_gate"]==r["source_coverage_gate"] and q["prior_pr32_missing"]==["E_B:true"] and q["clinical_approved"] is False
+                  assert bounded(root/"measure-exit",4)==b"0\n"
+                  assert h(q["native_elf_sha256"])==os.environ["PROVEN_ELF"]=="29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4"
+                  assert h(q["direct_probe_elf_sha256"])==h(os.environ["PROBE_SHA"])==bounded(root/"probe-sha",65).decode().strip() and q["direct_probe_elf_sha256"]!=q["native_elf_sha256"]
+                  assert len(q["integrated_cases"])==len(integrated)
+                  for row,expected in zip(q["integrated_cases"],integrated,strict=True):
+                      assert set(row)=={"id","exit","published","descriptor_target_verified","trace_sha256"}
+                      assert (row["id"],row["exit"],row["published"],row["descriptor_target_verified"])==expected
+                      assert type(row["exit"]) is int and type(row["published"]) is type(row["descriptor_target_verified"]) is bool
+                      h(row["trace_sha256"])
+                  expected_direct=[{"id":a,"stage":b} for a,b in typed]+[{"id":a,"payload_bytes":b,"payload_sha256":c} for a,b,c in payloads]
+                  assert q["isolated_source_only"]==expected_direct
+                  r.update({"status":"PUBLICATION_RESIDUAL_PASS_SCOPED","private_result_sha256":digest(raw),
+                            "compiler_sha256":h(os.environ["COMPILER_SHA"]),"native_elf_sha256":q["native_elf_sha256"],"direct_probe_elf_sha256":q["direct_probe_elf_sha256"],
+                            "integrated_cases":q["integrated_cases"],"isolated_source_only":q["isolated_source_only"],
+                            "native_calls":14,"python_reference_calls":8,"descriptor_target_cases":4,"typed_stage_cases":4,"byte_cases":4})
+          except (AssertionError,KeyError,ValueError,TypeError,OSError,UnicodeError,RecursionError):
+              r["receipt_state"]="MISSING_OR_INVALID_PRIVATE_RECEIPT"
+          out=json.dumps(r,sort_keys=True,separators=(",",":")).encode()
+          assert len(out)<=8192
+          print("BLOOD_PR22_RESIDUAL_RECEIPT "+out.decode())
+          if r["status"]!="PUBLICATION_RESIDUAL_PASS_SCOPED":sys.exit(1)
+          PY
