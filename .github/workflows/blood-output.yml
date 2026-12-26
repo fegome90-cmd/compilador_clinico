@@ -1,0 +1,40 @@
+name: Blood atomic output parity
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  blood-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch Blood 0.0.23 (Linux x86_64)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood.tgz" | sha256sum -c
+          mkdir blood-tools
+          tar xzf blood.tgz -C blood-tools
+          echo "$PWD/blood-tools" >> "$GITHUB_PATH"
+      - name: Check isolated publisher
+        working-directory: blood-output
+        run: |
+          blood check
+          blood lint
+      - name: Ensure syscall fault injection is available
+        run: |
+          if ! command -v strace; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+      - name: Compare atomic writes and injected failures with Python
+        run: PYTHONPATH="$PWD/src" python3 blood-output/test_output.py -v

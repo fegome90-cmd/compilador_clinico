@@ -1,0 +1,18 @@
+namespace document_output
+
+// Caller supplies a normalized destination and an already linted UTF-8 document.
+// Keep commit errors staged: a directory sync failure occurs AFTER replacement.
+pub fn publish(path: str, document: str) needs { std.sys.Fs } fails { std.sys.IoError, std.sys.AtomicCommitError } {
+    let staged = std.sys.AtomicFile.create(path, 384u32)? // 0600
+    let problem: Option<std.sys.IoError> = try {
+        std.sys.AtomicFile.write_all(staged, document)?
+        .None
+    } catch { e => .Some(e) }
+    match problem {
+        .Some(e) => {
+            std.sys.AtomicFile.abort(move staged)
+            fail e
+        },
+        .None => std.sys.AtomicFile.commit_durable_staged(move staged, .Stable)?,
+    }
+}
