@@ -9,13 +9,18 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } 
         publish(args[0], document)?
         0u8
     } catch {
-        std.sys.IoError { kind, .. } => report(kind)?,
-        e => report(std.sys.AtomicCommitError.into_io_error(move e).kind)?,
+        std.sys.IoError { kind, .. } => report("Io", kind)?,
+        e => match move e {
+            .Sync { error } => report("Sync", error.kind)?,
+            .Close { error } => report("Close", error.kind)?,
+            .Rename { error } => report("Rename", error.kind)?,
+            .SyncDir { error } => report("SyncDir", error.kind)?,
+        },
     }
     std.sys.Process.exit(code)
 }
 
-fn report(kind: std.sys.IoKind) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_err_bytes("$kind\n")?
+fn report(stage: str, kind: std.sys.IoKind) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes("$stage\n$kind\n")?
     70
 }
