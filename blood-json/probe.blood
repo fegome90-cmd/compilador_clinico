@@ -1,0 +1,88 @@
+namespace json_probe
+
+// Test transport only; not part of the decoder or formatter entry point.
+priv fn emit(v: record_json.Value, mut out: str) {
+    match v {
+        .Null => out.push("N\n"),
+        .Boolean(b) => out.push(if b { "T\n" } else { "F\n" }),
+        .Integer(n) => out.push("I$n\n"),
+        .Decimal(d) => {
+            out.push("D")
+            out.push_u64(d.to_bits())
+            out.push("\n")
+        },
+        .Text(s) => out.push("S$s\n"),
+        .Array(items) => {
+            out.push("[\n")
+            for item in items { emit(item, mut out) }
+            out.push("]\n")
+        },
+        .Object(fields) => {
+            out.push("{\n")
+            fields.for_each(|key, child| {
+                out.push("K$key\n")
+                emit(child, mut out)
+            })
+            out.push("}\n")
+        },
+    }
+}
+
+priv fn probe(s: str) -> str {
+    try {
+        let out = ""
+        emit(record_json.decode(s)?, mut out)
+        out
+    } catch {
+        record_json.Problem.IntegerLimit => "ValueError\n",
+        record_json.Problem.Depth => "RecursionError\n",
+        record_json.Problem.Syntax => "REJECT\n",
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        if a.len() != 1 { fail std.Malformed { at: 0 } }
+        std.sys.Stdio.write_out(probe(a[0]))?
+    }
+}
+
+test "preserve types and duplicate key semantics" {
+    let out = probe("{\"x\":0,\"y\":null,\"\\u0078\":[true,9007199254740993,-0.0]}")
+    assert out == "{\nK\"\\u0078\"\n[\nT\nI9007199254740993\nD9223372036854775808\n]\nK\"\\u0079\"\nN\n}\n"
+}
+
+test "isolated surrogate, replacement character and literal backslash remain distinct" {
+    let out = probe(r#"{"\ud800":1,"�":2,"\\ud800":3,"\uD800":4}"#)
+    assert out == "{\nK\"\\ud800\"\nI4\nK\"\\ufffd\"\nI2\nK\"\\u005c\\u0075\\u0064\\u0038\\u0030\\u0030\"\nI3\n}\n"
+}
+
+test "escaped pair and literal scalar share one slot" {
+    assert probe(r#"{"🧪":0,"\ud83e\uddea":true}"#) == "{\nK\"\\ud83e\\uddea\"\nT\n}\n"
+}
+
+test "special numbers only in value position" {
+    assert probe("[NaN,Infinity,-Infinity]") == "[\nD9221120237041090560\nD9218868437227405312\nD18442240474082181120\n]\n"
+    assert probe("{NaN:0}") == "REJECT\n"
+    assert probe("[Infinityx]") == "REJECT\n"
+}
+
+test "validate overwritten values and count digits without sign" {
+    let digits = "-"
+    for _ in 0..4300 { digits.push("9") }
+    assert probe(digits) == "I$digits\n"
+    digits.push("9")
+    assert probe("{\"x\":$digits,\"x\":0}") == "ValueError\n"
+}
+
+test "depth counts containers, not the scalar leaf" {
+    let opens = ""
+    let closes = ""
+    for _ in 0..994 {
+        opens.push("[")
+        closes.push("]")
+    }
+    assert probe("${opens}0$closes").starts_with("[")
+    assert probe("${opens}[]$closes") == "RecursionError\n"
+}

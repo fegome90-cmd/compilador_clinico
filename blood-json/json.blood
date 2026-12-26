@@ -1,0 +1,119 @@
+namespace record_json
+
+// Text and object keys are quoted JSON with every UTF-16 unit escaped.
+pub enum Value {
+    Null, Boolean(bool), Integer(str), Decimal(f64), Text(str),
+    Array(Vec<Value>), Object(Map<str, Value>)
+}
+
+@derive(Copy) pub enum Problem { Syntax, IntegerLimit, Depth }
+
+priv fn take(s: str, mut i: u64, c: u8) -> bool {
+    if i >= s.len() || s.byte(i) != c { return false }
+    i += 1
+    true
+}
+
+priv fn unit(mut out: str, n: u64) {
+    out.push("\\u")
+    std.text.push_hex_u64(mut out, n, 4)
+}
+
+// Canonical JSON spelling by UTF-16 unit, not a lossy UTF-8 conversion.
+// A literal supplementary scalar and its escaped pair have the same key.
+priv fn quoted(s: str, mut i: u64) -> str fails { Problem } {
+    if !take(s, mut i, '"') { fail .Syntax }
+    let out = "\""
+    while i < s.len() {
+        if take(s, mut i, '"') {
+            out.push("\"")
+            return out
+        }
+        let cp: u64 = 0
+        if s.byte(i) == '\\' {
+            if i + 1 < s.len() && s.byte(i + 1) == 'u' {
+                let .Some(n) = std.json.decode_hex4(s, i + 2) else { fail .Syntax }
+                cp = n.to_u64()
+                i += 6
+            } else {
+                let .Some(e) = std.json.decode_escape_at(s, i, .Reject) else { fail .Syntax }
+                cp = e.cp.to_u64()
+                i = e.next
+            }
+        } else {
+            if s.byte(i) < 32 { fail .Syntax }
+            let d = std.text.decode_char(s, i)
+            cp = d.c.to_u64()
+            i += d.len
+        }
+        if cp < 0x10000 {
+            unit(mut out, cp)
+        } else {
+            let n = cp - 0x10000
+            unit(mut out, 0xd800 + n / 1024)
+            unit(mut out, 0xdc00 + n % 1024)
+        }
+    }
+    fail .Syntax
+}
+
+priv fn scalar(s: str, mut i: u64) -> Value fails { Problem } {
+    let rest = s[i..s.len()]
+    if rest.starts_with("NaN") { i += 3; return .Decimal(std.f64.NAN) }
+    if rest.starts_with("Infinity") { i += 8; return .Decimal(std.f64.INFINITY) }
+    if rest.starts_with("-Infinity") { i += 9; return .Decimal(-std.f64.INFINITY) }
+    let start = i
+    try { std.json.skip_value(s, mut i)? } catch { _ => fail .Syntax }
+    let raw = s[start..i]
+    if raw == "true" { return .Boolean(true) }
+    if raw == "false" { return .Boolean(false) }
+    if raw == "null" { return .Null }
+    if raw.contains(".") || raw.contains("e") || raw.contains("E") {
+        try { return .Decimal(std.num.parse_f64(raw)?) } catch { _ => fail .Syntax }
+    }
+    let limit: u64 = if raw.starts_with("-") { 4301 } else { 4300 }
+    if raw.len() > limit { fail .IntegerLimit }
+    if raw == "-0" { return .Integer("0") }
+    .Integer(raw.clone())
+}
+
+priv fn value(s: str, mut i: u64, depth: u64) -> Value fails { Problem } {
+    i = std.json.skip_ws(s, i)
+    if i == s.len() { fail .Syntax }
+    if s.byte(i) == '"' {
+        return .Text(quoted(s, mut i)?)
+    }
+    let object = take(s, mut i, '{')
+    if !object && !take(s, mut i, '[') { return scalar(s, mut i)? }
+    // CPython 3.11 default stack budget in the comparison harness.
+    if depth >= 994 { fail .Depth }
+    let end: u8 = if object { '}' } else { ']' }
+    let fields = Map.new<str, Value>()
+    let items = Vec.new<Value>()
+    i = std.json.skip_ws(s, i)
+    if !take(s, mut i, end) {
+        loop {
+            if object {
+                let key = quoted(s, mut i)?
+                i = std.json.skip_ws(s, i)
+                if !take(s, mut i, ':') { fail .Syntax }
+                let child = value(s, mut i, depth + 1)?
+                fields.insert(key, child)
+            } else {
+                items.push(value(s, mut i, depth + 1)?)
+            }
+            i = std.json.skip_ws(s, i)
+            if take(s, mut i, end) { break }
+            if !take(s, mut i, ',') { fail .Syntax }
+            i = std.json.skip_ws(s, i)
+        }
+    }
+    if object { .Object(fields) } else { .Array(items) }
+}
+
+pub fn decode(s: str) -> Value fails { Problem } {
+    let i: u64 = 0
+    let result = value(s, mut i, 0)?
+    if std.json.skip_ws(s, i) != s.len() { fail .Syntax }
+    result
+}

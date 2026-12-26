@@ -1,0 +1,5 @@
+Package {
+    name: "record_json"
+    version: "0.1.0"
+    entry: "json_probe.main"
+}
