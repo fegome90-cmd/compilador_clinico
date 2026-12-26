@@ -6,10 +6,10 @@ This candidate requires an owner decision before it can become normative R1.
 import itertools
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 import clinical_compiler
 from clinical_compiler.adapters.seed import (
