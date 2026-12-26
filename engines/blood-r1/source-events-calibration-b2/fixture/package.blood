@@ -1,0 +1,7 @@
+Package {
+    name: "probe_b2_native"
+    version: "0.1.0"
+    entry: "probe_b2_native.main"
+    toolchain: "0.0.23"
+    caps: [.Stdio, .Env, .Process]
+}

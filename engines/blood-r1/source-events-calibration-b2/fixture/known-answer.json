@@ -1,0 +1,279 @@
+{
+  "schema": "blood-b2-native-new-fixed-fixture-v1",
+  "authority": "STATIC_LITERAL_PROPOSAL_ONLY",
+  "prior_missing": "B2.1 original not recovered; new independent fixture",
+  "labels": [
+    "P_FIRST:failure",
+    "P_FIRST:success",
+    "P_SECOND:failure",
+    "P_SECOND:success",
+    "T:normal",
+    "T:caught",
+    "T:propagated"
+  ],
+  "cases": [
+    {
+      "argv": [
+        "direct",
+        "0"
+      ],
+      "exit": 0,
+      "stdout": "90:1:21\n",
+      "stderr": "",
+      "trace": [
+        0
+      ]
+    },
+    {
+      "argv": [
+        "direct",
+        "1"
+      ],
+      "exit": 0,
+      "stdout": "91:2:21\n",
+      "stderr": "",
+      "trace": [
+        1,
+        2
+      ]
+    },
+    {
+      "argv": [
+        "try",
+        "0"
+      ],
+      "exit": 0,
+      "stdout": "30:1:21\n",
+      "stderr": "",
+      "trace": [
+        0,
+        5
+      ]
+    },
+    {
+      "argv": [
+        "try",
+        "1"
+      ],
+      "exit": 0,
+      "stdout": "91:2:21\n",
+      "stderr": "",
+      "trace": [
+        1,
+        2,
+        6
+      ]
+    },
+    {
+      "argv": [
+        "try",
+        "2"
+      ],
+      "exit": 0,
+      "stdout": "30:2:31\n",
+      "stderr": "",
+      "trace": [
+        1,
+        3,
+        4
+      ]
+    }
+  ],
+  "edits": [
+    {
+      "key": "D_SIGN",
+      "lo": 343,
+      "hi": 433,
+      "text": "priv fn direct(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 fails { Fault } {",
+      "repl": "priv fn direct(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 needs { SourceProbeSink } fails { Fault } {"
+    },
+    {
+      "key": "T_SIGN",
+      "lo": 601,
+      "hi": 692,
+      "text": "priv fn via_try(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 fails { Fault } {",
+      "repl": "priv fn via_try(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 needs { SourceProbeSink } fails { Fault } {"
+    },
+    {
+      "key": "P_FIRST",
+      "lo": 505,
+      "hi": 528,
+      "text": "first(mode, mut calls)?",
+      "repl": "{ let value = try { first(mode, mut calls)? } catch { e => { SourceProbeSink.hit(0u32); fail e } }; SourceProbeSink.hit(1u32); value }"
+    },
+    {
+      "key": "P_SECOND",
+      "lo": 541,
+      "hi": 565,
+      "text": "second(mode, mut calls)?",
+      "repl": "{ let value = try { second(mode, mut calls)? } catch { e => { SourceProbeSink.hit(2u32); fail e } }; SourceProbeSink.hit(3u32); value }"
+    },
+    {
+      "key": "TRY",
+      "lo": 701,
+      "hi": 805,
+      "text": "{ direct(mode, mut calls, mut cleanup)? } catch {\n        Fault.First => 30u8,\n        e => fail e\n    }",
+      "repl": "{ let value = direct(mode, mut calls, mut cleanup)?; SourceProbeSink.hit(4u32); value } catch {\n        Fault.First => { SourceProbeSink.hit(5u32); 30u8 },\n        e => { SourceProbeSink.hit(6u32); fail e }\n    }"
+    },
+    {
+      "key": "MAIN_ROOT",
+      "lo": 809,
+      "hi": 904,
+      "text": "pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {",
+      "repl": "pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } { provide { SourceProbeSink } {"
+    },
+    {
+      "key": "MAIN_CLOSE",
+      "lo": 1484,
+      "hi": 1485,
+      "text": "}",
+      "repl": "} }"
+    },
+    {
+      "key": "SINK_DECL",
+      "lo": 1486,
+      "hi": 1486,
+      "text": "",
+      "repl": "\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n"
+    }
+  ],
+  "spans": [
+    {
+      "start": 505,
+      "end": 528,
+      "text": "first(mode, mut calls)?",
+      "occurrences": 1
+    },
+    {
+      "start": 541,
+      "end": 565,
+      "text": "second(mode, mut calls)?",
+      "occurrences": 1
+    },
+    {
+      "start": 697,
+      "end": 805,
+      "text": "try { direct(mode, mut calls, mut cleanup)? } catch {\n        Fault.First => 30u8,\n        e => fail e\n    }",
+      "occurrences": 1
+    },
+    {
+      "start": 444,
+      "end": 461,
+      "text": "cleanup.push(1u8)",
+      "occurrences": 1
+    },
+    {
+      "start": 475,
+      "end": 492,
+      "text": "cleanup.push(2u8)",
+      "occurrences": 1
+    },
+    {
+      "start": 703,
+      "end": 740,
+      "text": "direct(mode, mut calls, mut cleanup)?",
+      "occurrences": 2
+    },
+    {
+      "start": 774,
+      "end": 778,
+      "text": "30u8",
+      "occurrences": 1
+    },
+    {
+      "start": 793,
+      "end": 799,
+      "text": "fail e",
+      "occurrences": 1
+    }
+  ],
+  "required_union": [
+    "P_FIRST:failure",
+    "P_FIRST:success",
+    "P_SECOND:failure",
+    "P_SECOND:success",
+    "T:normal",
+    "T:caught",
+    "T:propagated"
+  ],
+  "prior_gap": "E_B:true remains missing in previous #32, not redefined",
+  "ast_inventory": [
+    {
+      "key": "P_FIRST",
+      "lo": 505,
+      "hi": 528,
+      "text": "first(mode, mut calls)?"
+    },
+    {
+      "key": "P_SECOND",
+      "lo": 541,
+      "hi": 565,
+      "text": "second(mode, mut calls)?"
+    },
+    {
+      "key": "T",
+      "lo": 697,
+      "hi": 805,
+      "text": "try { direct(mode, mut calls, mut cleanup)? } catch {\n        Fault.First => 30u8,\n        e => fail e\n    }"
+    },
+    {
+      "key": "T_PROP",
+      "lo": 703,
+      "hi": 740,
+      "text": "direct(mode, mut calls, mut cleanup)?"
+    },
+    {
+      "key": "T_CAUGHT",
+      "lo": 774,
+      "hi": 778,
+      "text": "30u8"
+    },
+    {
+      "key": "T_RETHROW",
+      "lo": 793,
+      "hi": 799,
+      "text": "fail e"
+    },
+    {
+      "key": "DEFER",
+      "lo": 444,
+      "hi": 461,
+      "text": "cleanup.push(1u8)"
+    },
+    {
+      "key": "ERRDEFER",
+      "lo": 475,
+      "hi": 492,
+      "text": "cleanup.push(2u8)"
+    }
+  ],
+  "old_evidence": {
+    "head": "bbe717d31674499490f564cda5234d77a4ee7849",
+    "run": 51882657882,
+    "job": 160405431016,
+    "missing": [
+      "E_B:true"
+    ],
+    "status": "NATIVE_FIXED_FIXTURE_CALIBRATION_ONLY"
+  },
+  "source_coverage_gate": "BLOCKED_UNVERIFIED_SOURCE_MAPPING",
+  "fixture_status": "LITERALS_ONLY_NO_NATIVE_EXECUTION",
+  "pinned_reuse": {
+    "source_events_calibration_tests.blood": "83aeb3ca9ae6b1dcae5b76fb0ba1132de53559e9",
+    "ordered_counter.c": "4757ede8ab8da3979e33a84ce385bee36c05a48c",
+    "verify_fixture.py": "782e30bf79fccb0f3bb958f96fd4015e3ac37628",
+    "validate.py": "6ca800f24579a75d574ae1a1f7e41af41b88c9ad",
+    "measure_fixture.py": "f36993841ad16d7dabc3a65326a51f1d4910e1f0",
+    "workflow": "475ac068f2fe1ecdb759dca4c187d12467a88526",
+    "upstream_commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
+    "upstream_archive_sha256": "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
+    "upstream_surface": "09ed14db9c3b7bd36ceaefcee22a214621eea724",
+    "upstream_parse_control": "141ae9c14a14db12643c9301021782680e507d62",
+    "upstream_parse_expr": "ac69d77d4f1cb25ae16eb66d688bf6be4b3aa9e2",
+    "upstream_effects": "93a1af3e3b96cd6599cc693957433ba62f05cce7",
+    "upstream_defer_example": "e363109dcc13debb7a3ca1ba703b64c186a89585",
+    "upstream_assert_example": "fb871b7410ac30533aa00fa6fda8ac5b3d52a6ac"
+  },
+  "revision": "v2-after-independent-cleanup-observability-review",
+  "revision_note": "require exactly two cleanup markers before printing either; preserves 21/31 and exposes surplus cleanup"
+}

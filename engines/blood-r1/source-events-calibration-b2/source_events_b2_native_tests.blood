@@ -1,0 +1,156 @@
+/// Fresh B2 fixed fixture: actual Surface AST witnesses only; no general inventory or product coverage.
+namespace blood.rewrite
+
+priv fn b2_error(msg: str) -> Error {
+    Error { kind: .Syntax, message: msg.clone() }
+}
+
+priv fn b2_parse(text: str) -> blood.Surface fails { Error } {
+    try { blood.parse(text)? } catch { blood.Rejected { .. } => fail b2_error("new fixture syntax rejected") }
+}
+
+priv fn b2_span(tree: blood.Surface, id: blood.SurfaceExprId, text: str) -> blood.TextSpan fails { Error } {
+    if id.index() >= tree.exprs.len() { fail b2_error("bad expression id") }
+    let s = tree.exprs[id.index()].span
+    let lo = s.lo.to_u64()
+    let hi = s.hi.to_u64()
+    if lo >= hi || hi > text.len() || !is_edit_boundary(text, lo) || !is_edit_boundary(text, hi) {
+        fail b2_error("invalid expression span")
+    }
+    s
+}
+
+priv fn b2_function(tree: blood.Surface, name: str) -> blood.SurfaceExprId fails { Error } {
+    let found: Option<blood.SurfaceExprId> = .None
+    for item in tree.items {
+        if item.name != name { continue }
+        if found is .Some(_) { fail b2_error("duplicate function") }
+        let .Fn { body, .. } = item.kind else { fail b2_error("expected function") }
+        found = .Some(body)
+    }
+    let .Some(id) = found else { fail b2_error("missing function") }
+    id
+}
+
+// Actual AST kinds in a selected function, fixed literal fragments, never offsets.
+priv fn b2_find(tree: blood.Surface, text: str, kind: str, needle: str, bounds: blood.TextSpan) -> blood.SurfaceExprId fails { Error } {
+    let found: Option<blood.SurfaceExprId> = .None
+    for i in 0u64..tree.exprs.len() {
+        let e = tree.exprs[i]
+        let eligible = match e.kind {
+            .Propagate { .. } => kind == "propagate",
+            .Try { .. } => kind == "try",
+            _ => false
+        }
+        if !eligible || e.span.lo < bounds.lo || e.span.hi > bounds.hi { continue }
+        let lo = e.span.lo.to_u64()
+        let hi = e.span.hi.to_u64()
+        if lo >= hi || hi > text.len() { fail b2_error("invalid eligible expression") }
+        if text[lo..hi] != needle { continue }
+        if found is .Some(_) { fail b2_error("duplicate selected source expression") }
+        let id: blood.SurfaceExprId = blood.Ordinal.of(i)
+        found = .Some(id)
+    }
+    let .Some(id) = found else { fail b2_error("missing selected source expression") }
+    id
+}
+
+priv fn b2_cleanup(tree: blood.Surface, text: str, failed: bool, wanted: str, bounds: blood.TextSpan) -> blood.SurfaceExprId fails { Error } {
+    let found: Option<blood.SurfaceExprId> = .None
+    for i in 0u64..tree.exprs.len() {
+        let action: Option<blood.SurfaceExprId> = match tree.exprs[i].kind {
+            .Defer { action, .. } if !failed => .Some(action),
+            .Errdefer { action, .. } if failed => .Some(action),
+            _ => .None
+        }
+        let .Some(id) = action else { continue }
+        let s = b2_span(tree, id, text)?
+        if s.lo < bounds.lo || s.hi > bounds.hi { continue }
+        if text[s.lo.to_u64()..s.hi.to_u64()] != wanted { continue }
+        if found is .Some(_) { fail b2_error("duplicate cleanup action") }
+        found = .Some(id)
+    }
+    let .Some(id) = found else { fail b2_error("missing cleanup action") }
+    id
+}
+
+priv fn b2_needs(body: blood.TextSpan, text: str, mut edits: Vec<SpanEdit>) fails { Error } {
+    let suffix = "fails { Fault } "
+    let at = body.lo.to_u64()
+    if at < suffix.len() || text[at-suffix.len()..at] != suffix { fail b2_error("unexpected fails signature") }
+    let lo = at - suffix.len()
+    edits.push(SpanEdit { lo, hi: lo, after: "needs { SourceProbeSink } " })
+}
+
+priv fn b2_propagate(tree: blood.Surface, id: blood.SurfaceExprId, text: str, bad: u32, ok: u32, mut edits: Vec<SpanEdit>) fails { Error } {
+    let .Propagate { operand } = tree.exprs[id.index()].kind else { fail b2_error("expected propagate") }
+    if !(tree.exprs[operand.index()].kind is .Call { .. }) { fail b2_error("expected typed-fixture direct call") }
+    let s = b2_span(tree, id, text)?
+    let lo = s.lo.to_u64()
+    let hi = s.hi.to_u64()
+    edits.push(SpanEdit { lo, hi, after: "{ let value = try { ${text[lo..hi]} } catch { e => { SourceProbeSink.hit(${bad}u32); fail e } }; SourceProbeSink.hit(${ok}u32); value }" })
+}
+
+priv fn b2_transform(text: str) -> (str, str) fails { Error } {
+    let tree = b2_parse(text)?
+    if tree.ns != "probe_b2_native" || tree.scopes.len() != 0 { fail b2_error("fixture scope drift") }
+    let direct = b2_span(tree, b2_function(tree, "direct")?, text)?
+    let via = b2_span(tree, b2_function(tree, "via_try")?, text)?
+    let driver = b2_span(tree, b2_function(tree, "main")?, text)?
+    let p1 = b2_find(tree, text, "propagate", "first(mode, mut calls)?", direct)?
+    let p2 = b2_find(tree, text, "propagate", "second(mode, mut calls)?", direct)?
+    let t = b2_find(tree, text, "try", B2_TRY_TEXT, via)?
+    let .Try { body, arms, pass_on } = tree.exprs[t.index()].kind else { fail b2_error("expected try") }
+    if pass_on || arms.len() != 2 || arms[0].guard is .Some(_) || arms[1].guard is .Some(_) {
+        fail b2_error("unexpected catch arms")
+    }
+    let t_body = b2_span(tree, body, text)?
+    let prop = b2_find(tree, text, "propagate", "direct(mode, mut calls, mut cleanup)?", t_body)?
+    let arm0 = arms[0].body
+    let arm1 = arms[1].body
+    if !(tree.exprs[arm0.index()].kind is .Lit { spelling: "30u8" }) || !(tree.exprs[arm1.index()].kind is .Fail { .. }) {
+        fail b2_error("catch outcome shape drift")
+    }
+    let d1 = b2_cleanup(tree, text, false, "cleanup.push(1u8)", direct)?
+    let d2 = b2_cleanup(tree, text, true, "cleanup.push(2u8)", direct)?
+    let ids = [p1, p2, t, prop, arm0, arm1, d1, d2]
+    let names = ["P_FIRST", "P_SECOND", "T", "T_PROP", "T_CAUGHT", "T_RETHROW", "DEFER", "ERRDEFER"]
+    let rows = ""
+    for i in 0u64..ids.len() {
+        for j in 0u64..i {
+            if ids[i].index() == ids[j].index() { fail b2_error("conflated original identity") }
+        }
+        let s = b2_span(tree, ids[i], text)?
+        rows.push("${names[i]}\t${s.lo}\t${s.hi}\n")
+    }
+    let edits: Vec<SpanEdit> = []
+    b2_needs(direct, text, mut edits)?
+    b2_needs(via, text, mut edits)?
+    b2_propagate(tree, p1, text, 0u32, 1u32, mut edits)?
+    b2_propagate(tree, p2, text, 2u32, 3u32, mut edits)?
+    let p = b2_span(tree, prop, text)?
+    edits.push(SpanEdit { lo: t_body.lo.to_u64(), hi: t_body.hi.to_u64(), after: "{ let value = ${text[p.lo.to_u64()..p.hi.to_u64()]}; SourceProbeSink.hit(4u32); value }" })
+    let a0 = b2_span(tree, arm0, text)?
+    let a1 = b2_span(tree, arm1, text)?
+    edits.push(SpanEdit { lo: a0.lo.to_u64(), hi: a0.hi.to_u64(), after: "{ SourceProbeSink.hit(5u32); ${text[a0.lo.to_u64()..a0.hi.to_u64()]} }" })
+    edits.push(SpanEdit { lo: a1.lo.to_u64(), hi: a1.hi.to_u64(), after: "{ SourceProbeSink.hit(6u32); ${text[a1.lo.to_u64()..a1.hi.to_u64()]} }" })
+    let lo = driver.lo.to_u64()
+    let hi = driver.hi.to_u64()
+    edits.push(SpanEdit { lo, hi, after: "{ provide { SourceProbeSink } ${text[lo..hi]} }" })
+    edits.push(SpanEdit { lo: text.len(), hi: text.len(), after: B2_SINK })
+    let rewritten = apply_span_edits(text, move edits)?
+    let _ = b2_parse(rewritten)?
+    (move rows, rewritten)
+}
+
+priv const B2_TRY_TEXT: str = "try { direct(mode, mut calls, mut cleanup)? } catch {\n        Fault.First => 30u8,\n        e => fail e\n    }"
+priv const B2_SINK: str = "\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n"
+priv const B2_ORIGINAL: str = "namespace probe_b2_native\n\npub enum Fault { First, Second }\n\npriv fn first(mode: u8, mut calls: Vec<u8>) -> u8 fails { Fault } {\n    calls.push(1u8)\n    if mode == 0u8 { fail Fault.First }\n    10u8\n}\n\npriv fn second(mode: u8, mut calls: Vec<u8>) -> u8 fails { Fault } {\n    calls.push(2u8)\n    if mode == 1u8 { fail Fault.Second }\n    20u8\n}\n\npriv fn direct(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 fails { Fault } {\n    defer cleanup.push(1u8)\n    errdefer cleanup.push(2u8)\n    let a = first(mode, mut calls)?\n    let b = second(mode, mut calls)?\n    cleanup.push(3u8)\n    a + b\n}\n\npriv fn via_try(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 fails { Fault } {\n    try { direct(mode, mut calls, mut cleanup)? } catch {\n        Fault.First => 30u8,\n        e => fail e\n    }\n}\n\npub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {\n    let args = std.os.args()\n    if args.len() != 2 { std.sys.Process.exit(2) }\n    let mode: u8 = if args[1] == \"0\" { 0u8 } else if args[1] == \"1\" { 1u8 } else { 2u8 }\n    let calls: Vec<u8> = []\n    let cleanup: Vec<u8> = []\n    let outcome: u8 = try {\n        if args[0] == \"direct\" { direct(mode, mut calls, mut cleanup)? }\n        else { via_try(mode, mut calls, mut cleanup)? }\n    } catch {\n        Fault.First => 90u8,\n        Fault.Second => 91u8\n    }\n    assert cleanup.len() == 2\n    std.sys.Stdio.write_out(\"$${outcome}:$${calls.len()}:$${cleanup[0]}$${cleanup[1]}\\n\")?\n}\n"
+priv const B2_INVENTORY: str = "P_FIRST\t505\t528\nP_SECOND\t541\t565\nT\t697\t805\nT_PROP\t703\t740\nT_CAUGHT\t774\t778\nT_RETHROW\t793\t799\nDEFER\t444\t461\nERRDEFER\t475\t492\n"
+priv const B2_REWRITTEN: str = "namespace probe_b2_native\n\npub enum Fault { First, Second }\n\npriv fn first(mode: u8, mut calls: Vec<u8>) -> u8 fails { Fault } {\n    calls.push(1u8)\n    if mode == 0u8 { fail Fault.First }\n    10u8\n}\n\npriv fn second(mode: u8, mut calls: Vec<u8>) -> u8 fails { Fault } {\n    calls.push(2u8)\n    if mode == 1u8 { fail Fault.Second }\n    20u8\n}\n\npriv fn direct(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 needs { SourceProbeSink } fails { Fault } {\n    defer cleanup.push(1u8)\n    errdefer cleanup.push(2u8)\n    let a = { let value = try { first(mode, mut calls)? } catch { e => { SourceProbeSink.hit(0u32); fail e } }; SourceProbeSink.hit(1u32); value }\n    let b = { let value = try { second(mode, mut calls)? } catch { e => { SourceProbeSink.hit(2u32); fail e } }; SourceProbeSink.hit(3u32); value }\n    cleanup.push(3u8)\n    a + b\n}\n\npriv fn via_try(mode: u8, mut calls: Vec<u8>, mut cleanup: Vec<u8>) -> u8 needs { SourceProbeSink } fails { Fault } {\n    try { let value = direct(mode, mut calls, mut cleanup)?; SourceProbeSink.hit(4u32); value } catch {\n        Fault.First => { SourceProbeSink.hit(5u32); 30u8 },\n        e => { SourceProbeSink.hit(6u32); fail e }\n    }\n}\n\npub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } { provide { SourceProbeSink } {\n    let args = std.os.args()\n    if args.len() != 2 { std.sys.Process.exit(2) }\n    let mode: u8 = if args[1] == \"0\" { 0u8 } else if args[1] == \"1\" { 1u8 } else { 2u8 }\n    let calls: Vec<u8> = []\n    let cleanup: Vec<u8> = []\n    let outcome: u8 = try {\n        if args[0] == \"direct\" { direct(mode, mut calls, mut cleanup)? }\n        else { via_try(mode, mut calls, mut cleanup)? }\n    } catch {\n        Fault.First => 90u8,\n        Fault.Second => 91u8\n    }\n    assert cleanup.len() == 2\n    std.sys.Stdio.write_out(\"$${outcome}:$${calls.len()}:$${cleanup[0]}$${cleanup[1]}\\n\")?\n} }\n\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n"
+
+test "new B2 fixed typed propagation and catch calibration" {
+    let (actual_inventory, actual_rewritten) = b2_transform(B2_ORIGINAL)?
+    assert actual_inventory == B2_INVENTORY
+    assert actual_rewritten == B2_REWRITTEN
+}
