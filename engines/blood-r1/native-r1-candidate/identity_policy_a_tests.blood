@@ -22,7 +22,7 @@ priv fn assert_duplicate_survivor(result: pipeline.Result, occurrences: u64) {
 
 test "policy A rejects all valid reused identities across record differences and orders" {
     let policy = policy_seed.validate(SEED, "synthetic seed")?
-    for changed in [
+    let variants: Vec<str> = [
         FC,
         r#"{"fact_id":"synthetic-fc","field_id":"TA","raw_value":"118/77","provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#,
         r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":91,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
@@ -31,9 +31,10 @@ test "policy A rejects all valid reused identities across record differences and
         r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70,"provenance":{"source_kind":"lab","source_ref":"synthetic-c"},"source_asserted_certainty":"confirmed"}"#,
         r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"candidate"}"#,
         r#"{"fact_id":"synthetic-\u0066c","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
-    ] {
-        let first = std.text.join([FC, changed, TA], "\n")
-        let second = std.text.join([changed, TA, FC], "\n")
+    ]
+    for i in 0..variants.len() {
+        let first = std.text.join([FC, variants[i].clone(), TA], "\n")
+        let second = std.text.join([variants[i].clone(), TA, FC], "\n")
         assert_duplicate_survivor(pipeline.compile(first, MODE, policy), 2u64)
         assert_duplicate_survivor(pipeline.compile(second, MODE, policy), 2u64)
     }
@@ -56,7 +57,7 @@ test "all duplicate groups are quarantined and no selection is publishable" {
 test "invalid same-id record is not a valid duplicate and later stages still accumulate" {
     let policy = policy_seed.validate(SEED, "synthetic seed")?
     let invalid = r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":true,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
-    let result = pipeline.compile(std.text.join([FC, invalid, TA], "\n"), MODE, policy)
+    let result = pipeline.compile(std.text.join([FC, invalid.clone(), TA], "\n"), MODE, policy)
     let .Blocked(errors) = result.outcome else { assert false; return }
     assert pipeline.exit_code(errors) == 4u8 && errors.len() == 1 && errors[0].code == "TYPE_ERROR"
     assert result.source_assertions.len() == 2
@@ -80,7 +81,7 @@ test "identity is decoded Unicode codepoint not normalized or lossy text" {
     let escaped = r#"{"fact_id":"id-\ud83d\ude00","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
     let lone = r#"{"fact_id":"id-\ud800\n","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
     assert_duplicate_survivor(pipeline.compile(std.text.join([scalar, escaped, TA], "\n"), MODE, policy), 2u64)
-    assert_duplicate_survivor(pipeline.compile(std.text.join([lone, lone, TA], "\n"), MODE, policy), 2u64)
+    assert_duplicate_survivor(pipeline.compile(std.text.join([lone.clone(), lone, TA], "\n"), MODE, policy), 2u64)
     let a = r#"{"fact_id":"id-\u00f1","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#
     let b = r#"{"fact_id":"id-n\u0303","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"candidate"}"#
     let distinct = pipeline.compile(std.text.join([a, b, TA], "\n"), MODE, policy)

@@ -39,9 +39,9 @@
       "sha256": "fa21b4ae5988fc883bf440cc7ac251e9cf73e491d7f258ee4dcaee3f546d4906"
     },
     "engines/blood-r1/native-r1-candidate/identity_policy_a_tests.blood": {
-      "bytes": 8677,
-      "git_blob": "d0be575d6ff22860e0fcc8b5f48d704494e59801",
-      "sha256": "89e19c2524d0fcd2f6d63ba59c6c2b65bd09e7359a3402778299ae3c0483a3a3"
+      "bytes": 8758,
+      "git_blob": "e7f8c731ce32b49cfe2ae831a53c50379221fada",
+      "sha256": "273ff1b71d5d76fa9ac00d12be16192f85ecfd0f35d121921089a5a01213861d"
     },
     "engines/blood-r1/native-r1-candidate/lossless_text.blood": {
       "bytes": 4635,
@@ -104,7 +104,7 @@
       "sha256": "0732c8148b3c8fa0914c0d6ebc0438e3fb237f9cf8747f08c600f24fdad68c1e"
     }
   },
-  "native_patch_sha256": "ebcda4b97043400a014666b7406cdc8996d9ddfb07a2f191f8356da75c7ab8ea",
+  "native_patch_sha256": "170ae822e883f34df1c267615a4853cf23082fc8c9213457acd46f8e0a11c917",
   "native_upstream_version": "0.0.23",
   "promotion_eligible": false,
   "python_a": "4ff910bd715a8160b2bda902a986f7aca664c4a4",
