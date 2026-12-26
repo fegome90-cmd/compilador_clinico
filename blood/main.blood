@@ -64,11 +64,11 @@ priv fn render(input: str) -> str fails { std.Malformed } {
     let entries = Vec.new<Entry>()
     for row in input.lines() {
         let parts = row.split("\t")
-        if parts.len() == 2 && parts[0] == "uncovered" && parts[1] != "" {
+        if parts.len() == 2 && parts[0] == "field" && parts[1] != "" {
             entries.push(Entry {
                 field: parts[1].clone(),
                 fact_id: "",
-                line: "${parts[1]}: unknown [not_assessed]\n",
+                line: "",
             })
         } else if parts.len() == 7 && parts[0] == "fact" {
             if parts[1] == "" || parts[2] == "" || parts[5] == "" || parts[6] == "" {
@@ -89,8 +89,24 @@ priv fn render(input: str) -> str fails { std.Malformed } {
     }
     entries.sort_by(compare_entries)
     let out = ""
-    for entry in entries {
-        out.push(entry.line)
+    // The empty ID sorts each contract declaration before all its facts.
+    let i = 0
+    while i < entries.len() {
+        let field = entries[i].field
+        if entries[i].fact_id != "" {
+            fail std.Malformed { at: 0 }
+        }
+        i += 1
+        if i == entries.len() || entries[i].field != field {
+            out.push("$field: unknown [not_assessed]\n")
+        }
+        while i < entries.len() && entries[i].field == field {
+            if entries[i].fact_id == "" {
+                fail std.Malformed { at: 0 }
+            }
+            out.push(entries[i].line)
+            i += 1
+        }
     }
     out
 }
@@ -101,12 +117,12 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
 }
 
 test "uncovered field and verbatim UTF-8 provenance" {
-    let rows = "fact\tTA\tid\tsá\tpresent\tmonitor\tñ-診\nuncovered\tFC\n"
+    let rows = "fact\tTA\tid\tsá\tpresent\tmonitor\tñ-診\nfield\tFC\nfield\tTA\n"
     assert render(rows)? == "FC: unknown [not_assessed]\nTA: á [present] [monitor ñ-診]\n"
 }
 
 test "assessed absence retains provenance" {
-    let rows = "fact\tTA\tid\t\tmissing\tclinical_note\tn-1\n"
+    let rows = "field\tTA\nfact\tTA\tid\t\tmissing\tclinical_note\tn-1\n"
     assert render(rows)? == "TA: missing [missing] [clinical_note n-1]\n"
 }
 

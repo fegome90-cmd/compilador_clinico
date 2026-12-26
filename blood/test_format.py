@@ -7,7 +7,7 @@ import struct
 import subprocess
 import sys
 import unittest
-from itertools import permutations
+from itertools import permutations, product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -108,10 +108,8 @@ def numeric_cases() -> list[int | float]:
 
 
 def columns(ir: CanonicalClinicalIR) -> tuple[bytes, ...]:
-    rows: list[tuple[str, ...]] = []
-    uncovered = set(CONTRACT)
+    rows: list[tuple[str, ...]] = [("field", field) for field in CONTRACT]
     for fact in ir.facts:
-        uncovered.discard(fact.field_id)
         value = fact.value
         rows.append(
             (
@@ -124,8 +122,6 @@ def columns(ir: CanonicalClinicalIR) -> tuple[bytes, ...]:
                 value.provenance.source_ref,
             )
         )
-    for field in uncovered:
-        rows.append(("uncovered", field))
     return tuple(("\t".join(row) + "\n").encode() for row in rows)
 
 
@@ -210,9 +206,34 @@ class FormatTests(unittest.TestCase):
         for payload in ("x", "i", "i-z", "f", "f-1", f"f{2**64}"):
             with self.subTest(payload=payload):
                 row = f"fact\tFC\tid\t{payload}\tpresent\tmonitor\tm\n"
-                actual = blood(b"uncovered\tTA\n" + row.encode())
+                actual = blood(b"field\tFC\n" + row.encode())
                 self.assertNotEqual(actual.returncode, 0)
                 self.assertEqual(actual.stdout, b"")
+
+    def test_contract_coverage(self) -> None:
+        # No fact vs. each explicit state, including a completely empty IR.
+        states = (None, *Missingness)
+        values = {"FC": 72, "TA": "120/80"}
+        for combination in product(states, repeat=len(CONTRACT)):
+            with self.subTest(states=combination):
+                facts = CanonicalClinicalIR(
+                    tuple(
+                        CanonicalClinicalFact(
+                            clinical_fact_id=field,
+                            field_id=field,
+                            value=ClinicalValue(
+                                values[field] if state is Missingness.PRESENT else None,
+                                Certainty.CONFIRMED,
+                                state,
+                                Provenance("monitor", "m"),
+                            ),
+                            source_fact_refs=("m",),
+                        )
+                        for field, state in zip(CONTRACT, combination, strict=True)
+                        if state is not None
+                    )
+                )
+                self.compare_orders(facts, self.render_facts(facts))
 
     def test_repeated_field(self) -> None:
         self.compare(record("FC", 72) + record("FC", 72, fact_id="other"))
@@ -274,13 +295,16 @@ class FormatTests(unittest.TestCase):
             fact + b"m",
             fact + b"\n",
             fact + b"m\r\n",
-            b"uncovered\tTA",
-            b"uncovered\t\n",
+            b"field\tTA",
+            b"field\t\n",
+            b"field\tFC\n",
+            b"uncovered\tTA\n",
+            b"fact\tother\tid\tsx\tpresent\tmonitor\tm\n",
             b"fact\tTA\tid\tsx\tpresent\t\tm\n",
             b"\xff\n",
         ):
             with self.subTest(tail=tail):
-                actual = blood(b"uncovered\tFC\n" + tail)
+                actual = blood(b"field\tFC\nfield\tTA\n" + tail)
                 self.assertNotEqual(actual.returncode, 0)
                 self.assertEqual(actual.stdout, b"")
 
