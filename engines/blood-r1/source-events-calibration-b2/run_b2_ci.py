@@ -37,7 +37,7 @@ FIXTURE_PINS = {
     "fixture/package.blood": "40a360d87c30c0adbb140ef7e0b17308c722feab97fc4a0fced3964de24c1ba3",
     "instrumented-package.blood": "0beb1a2f8948699e422ccfa7be03b6a6645f2988c591b785175d25c57a6c872b",
     "ordered_counter.c": "d3e49b3abcd156bd74b05f14bcf5e8ad170328883a55d08d558b96a00e19e8f2",
-    "source_events_b2_native_tests.blood": "11e6955883921f31da380487f8634811e00ec0a099c39ff6569498ad3508f434",
+    "source_events_b2_native_tests.blood": "f7f2fb00e8775c0454b07440b79de6e79d0ab55bf96c9fcd1a6bf76f30507909",
     "verify_b2.py": "a9de66cd2381e83a571fb09a964f082391abe93d11b6c442a147c2a243d66ad8"
 }
 BEHAVIOR_KEYS = ("stdout","stderr","exit")

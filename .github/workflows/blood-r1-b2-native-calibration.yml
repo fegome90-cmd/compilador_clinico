@@ -3,19 +3,20 @@ name: Blood R1 B2 native fixed fixture (experimental, no promotion)
 on:
   pull_request:
     branches: [main]
-    types: [opened]
+    types: [synchronize]
 
 permissions:
   contents: read
 
 jobs:
   b2-native-calibration:
-    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-b2-native-calibration' }}
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-b2-native-calibration' && github.event.pull_request.number == 33 && github.event.action == 'synchronize' && github.event.before == 'a503696caac492d548e510fd8834ee5feb796e16' && github.event.after == github.event.pull_request.head.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
       EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      EXPECTED_BEFORE: "${{ github.event.before }}"
       BASE: 6bd3407724a76ffb30be891b9e6759911c769186
       PR32: bbe717d31674499490f564cda5234d77a4ee7849
       UPSTREAM: f3fc22cb0beab5bef698feaf274a7d472deb61af
@@ -38,6 +39,14 @@ jobs:
           test "$EXPECTED_BASE" = "$BASE"
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git merge-base --is-ancestor "$BASE" HEAD
+          test "$EXPECTED_BEFORE" = "a503696caac492d548e510fd8834ee5feb796e16"
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_BEFORE"
+          test "$(git rev-list --count "$EXPECTED_BEFORE"..HEAD)" = 1
+          cat <<'CORRECTION_SCOPE' | cmp - <(git diff --no-renames --name-status "$EXPECTED_BEFORE" HEAD | LC_ALL=C sort)
+          M	.github/workflows/blood-r1-b2-native-calibration.yml
+          M	engines/blood-r1/source-events-calibration-b2/run_b2_ci.py
+          M	engines/blood-r1/source-events-calibration-b2/source_events_b2_native_tests.blood
+          CORRECTION_SCOPE
           git diff --check "$BASE" HEAD
           git diff --exit-code --no-renames --diff-filter=CDMRTUXB "$BASE" HEAD
           ROOT="$RUNNER_TEMP/blood-b2-native-calibration"
@@ -86,8 +95,8 @@ jobs:
           40a360d87c30c0adbb140ef7e0b17308c722feab97fc4a0fced3964de24c1ba3  fixture/package.blood
           0beb1a2f8948699e422ccfa7be03b6a6645f2988c591b785175d25c57a6c872b  instrumented-package.blood
           d3e49b3abcd156bd74b05f14bcf5e8ad170328883a55d08d558b96a00e19e8f2  ordered_counter.c
-          0f29dc29c20fabd051ac57846e4c97f6a3579683123b57aa430d579d4d110ea1  run_b2_ci.py
-          11e6955883921f31da380487f8634811e00ec0a099c39ff6569498ad3508f434  source_events_b2_native_tests.blood
+          b7e434ca2f143fafdd37f8760217243aef633f8c04806d68b471531d6c70a5f3  run_b2_ci.py
+          f7f2fb00e8775c0454b07440b79de6e79d0ab55bf96c9fcd1a6bf76f30507909  source_events_b2_native_tests.blood
           3f9568934afa109345d9452df357e5212629dae510a8b13d22c74060c67ce3ae  test_b2_ci_adapter.py
           a9de66cd2381e83a571fb09a964f082391abe93d11b6c442a147c2a243d66ad8  verify_b2.py
           B2_PINS
@@ -173,7 +182,7 @@ jobs:
           TEST=compiler/rewrite/source_events_b2_native_tests.blood
           test ! -e "$TEST"
           cp "$PROBE/source_events_b2_native_tests.blood" "$TEST"
-          test "$(sha256sum "$TEST" | cut -d' ' -f1)" = 11e6955883921f31da380487f8634811e00ec0a099c39ff6569498ad3508f434
+          test "$(sha256sum "$TEST" | cut -d' ' -f1)" = f7f2fb00e8775c0454b07440b79de6e79d0ab55bf96c9fcd1a6bf76f30507909
           mkdir -m 700 "$ROOT/test-home"
           export HOME="$ROOT/test-home"
           export BLOOD_CACHE_DIR="$ROOT/test-cache"

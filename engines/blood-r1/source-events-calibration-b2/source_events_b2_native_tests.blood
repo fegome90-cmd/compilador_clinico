@@ -48,7 +48,7 @@ priv fn b2_find(tree: blood.Surface, text: str, kind: str, needle: str, bounds: 
         if lo >= hi || hi > text.len() { fail b2_error("invalid eligible expression") }
         if text[lo..hi] != needle { continue }
         if found is .Some(_) { fail b2_error("duplicate selected source expression") }
-        let id: blood.SurfaceExprId = Ordinal.of(i)
+        let id: blood.SurfaceExprId = blood.Ordinal.of(i)
         found = .Some(id)
     }
     let .Some(id) = found else { fail b2_error("missing selected source expression") }
