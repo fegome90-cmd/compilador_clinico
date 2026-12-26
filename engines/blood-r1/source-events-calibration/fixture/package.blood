@@ -1,0 +1,7 @@
+Package {
+    name: "short_probe_b"
+    version: "0.1.0"
+    entry: "short_probe_b.main"
+    toolchain: "0.0.23"
+    caps: [.Stdio, .Env, .Process]
+}
