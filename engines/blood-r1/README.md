@@ -10,13 +10,16 @@ not unrestricted nursing notes or the broader OKF corpus.
 
 ## Anchors and contract
 
-- Python reference: main `36bb1df7096f2e68c3446c0943142d3d2fe90f1f`.
-- Reviewed candidate: draft PR #25 `d143172dbacbaa9c645abe3488a9cade1b2fdbf9`
-  (source tree `3b2294305f9da182a9942bd783b62951ca460913`).
-  Source, harnesses, proposal and goldens are copied byte-for-byte; see the
-  pinned `source-manifest.json`. This is a snapshot, not two active engines
-  maintained independently. When the owner authorizes source integration,
-  retire the experimental duplicate in a separately approved change.
+- Current canonical Python: main 6bd3407724a76ffb30be891b9e6759911c769186, strict A (#30 squash).
+  Reject every valid repeated identity; no winner or replay deduction.
+- Reviewed native source: #31 d85f272ac8199e68d6204557e0b4cbd59f2e86f3, its exact 19 Blood files and
+  strict-A harness. Reviewed root tree is a3a5981c18edbfa55f2e9b8468e7e58345dab784.
+  #25 and #26 remain historical evidence.
+- Preserve original/hardened Python references d46de752/36bb1df for the
+  frozen portable corpus; pre-A main a0553bece28b0191b1d07253dc53e33edd8b7f06 for historical strict-A deltas.
+  The strict-A harness reports verified #30 head 4ff910bd715a8160b2bda902a986f7aca664c4a4; CI must prove
+  its source/test bytes equal current merged main.
+
 - Portable contract proposal: `portable-contract-proposal.md`. Explicit
   nonempty policy seed, 16 container depth, deterministic Unicode/text
   conventions, stable diagnostics and fail-closed output publication.
@@ -25,21 +28,20 @@ not unrestricted nursing notes or the broader OKF corpus.
 - Blood v0.0.23, upstream tag commit `f3fc22cb0beab5bef698feaf274a7d472deb61af`,
   Linux x86_64 release archive SHA-256
   `22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a`.
-  Actual #25 binaries on two interpreter matrices had SHA-256
-  `2a22197844f7d6a5ed0b5f26d7e9d21763713658a3b2d3dd5d10c3a957c32603`
-  (workflow run 51808683398). Evidence artifacts were reports only, not
-  executable distributions. New staging CI must rebuild and match this
-  digest or fail for review; changing the pin is not an automatic remedy.
+  #31 run 51994828767: 26 native tests, 115 portable and 63 strict-A cases,
+  same ELF (625696 bytes, SHA-256 29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4). Verified experiment receipt SHA-256
+  2b036fc2ad909c6958e5d96a9541f4dc96e95b4b1f04734d1ce70ee3a408997f. No staged archive emitted. Newly reviewed staging CI must rebuild
+  and match this digest or fail for review; no automatic repin.
 
 ## Boundary and distribution
 
 A proposal-only CI builds the exact reviewed source on Ubuntu 24.04/Linux
 x86_64, runs native checks, and creates a version-bound two-member uncompressed
 USTAR archive (`clinical-compiler-blood`, `manifest.json`). It verifies the
-actual staged ELF, both Python-oracle comparisons, literal portable/help
+actual staged ELF, original/hardened portable comparisons and strict-A equivalence against current merged main, literal portable/help
 expectations, atomic publication faults, and the explicit canonical Python
 entry point. Two jobs must produce byte-identical candidate archives and
-matching receipts. CI uploads are synthetic review artifacts with 14-day
+matching receipts. Only after each matrix passes, CI uploads synthetic review artifacts with 14-day
 retention, not executable GitHub releases, and no distribution to users.
 Only Linux x86_64 has native evidence; no macOS/Windows/ARM claim.
 
@@ -85,15 +87,18 @@ reviewed invocation and destination (no automatic deletion or execution).
 
 ## Acceptance and authority
 
-Previous #25 evidence: 21 native tests, 115 portable cases per Python matrix
-(83 unchanged +11 adjudicated +21 extensions), 20 native publication/fault
-cases, four literal help cases per matrix. Historical intentional divergences
-remain visible for both references. These do not certify this new integration.
-Local control-plane tests use non-executable synthetic structural ELF fixtures
-and must not be counted as native tests. New isolated CI must verify all those
-gates using the actual rebuilt/staged ELF, 14 explicit-selection smoke cases,
-two deterministic archives, and unchanged canonical Python gates. Required
-Python CI (including coverage, Ruff, mypy and formatting) remains unchanged.
+Previous #26 evidence is historical. #31 adds strict A to the portable
+candidate, not an approved clinical runtime. New isolated CI must verify 26
+native tests, 115 portable cases (83 unchanged, 11 adjudicated, 21 extensions),
+63 strict-A cases (13 unchanged, 50 diagnostic changes, 22 prior successes
+now rejected), 20 publication/fault cases on Python 3.12, four help and 14
+explicit-selection smoke cases per matrix, and identical canonical archives.
+Report receipts bind source, merged Python, and actual tested binary. The
+unchanged strict-A harness retains its original #30-head reference identity;
+workflow proves current merged main has identical source/test bytes. Required
+Python CI and all promotion gates remain unchanged. Non-executable structural
+ELF fixtures do not certify native functionality. CI checks the exact reviewed
+Git root tree; unknown or inconsistent provenance fails closed.
 
 PR #23 and its phase proposal remain separate. No phase is activated by this
 code, its tests, or a reviewer GO on preparation. PHASE_0's accepted

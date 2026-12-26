@@ -34,6 +34,11 @@
       "sha256": "fa21b4ae5988fc883bf440cc7ac251e9cf73e491d7f258ee4dcaee3f546d4906"
     },
     {
+      "bytes": 8758,
+      "path": "native-r1-candidate/identity_policy_a_tests.blood",
+      "sha256": "273ff1b71d5d76fa9ac00d12be16192f85ecfd0f35d121921089a5a01213861d"
+    },
+    {
       "bytes": 4635,
       "path": "native-r1-candidate/lossless_text.blood",
       "sha256": "4146ef49b835a5b66c7b1bd86f3e8d8b1317fa658ab89b8e60e65fb045f6b8d8"
@@ -54,9 +59,9 @@
       "sha256": "5ed9c3f2af4cd21bc57f002301ae10a6fda876644b1b735d2066f03076f294d7"
     },
     {
-      "bytes": 7671,
+      "bytes": 8988,
       "path": "native-r1-candidate/pipeline.blood",
-      "sha256": "707448556f5bba8946c6febc147130e19fb37bb5c0d9fc5d8dec2fd2233c665b"
+      "sha256": "738763e682272c27aeb913e734113dea35641c07773a6521cd9d4d0e59c43760"
     },
     {
       "bytes": 6855,
@@ -122,9 +127,26 @@
       "bytes": 2913,
       "path": "portable_help.py",
       "sha256": "8c03b85127f713e8a5c299240eca36be847230c674a36b6aff86a0f5ec6e2830"
+    },
+    {
+      "bytes": 5302,
+      "path": "policy-a-experiment/manifest.json",
+      "sha256": "ce6179982d48c65d221ddf58276857cf1ecbcae0de91bd170b6502d4849e54a5"
+    },
+    {
+      "bytes": 15216,
+      "path": "policy-a-experiment/policy_a_differential.py",
+      "sha256": "d20584288093de458d9f68c3fb2a588c2deda1d1c89ce7013999e07649e4c4d3"
     }
   ],
+  "historical_pre_identity_source": "a0553bece28b0191b1d07253dc53e33edd8b7f06",
+  "historical_production_source": "36bb1df7096f2e68c3446c0943142d3d2fe90f1f",
+  "identity_policy": "strict-A",
   "original_oracle": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
-  "production_source": "36bb1df7096f2e68c3446c0943142d3d2fe90f1f",
+  "production_source": "6bd3407724a76ffb30be891b9e6759911c769186",
+  "python_identity_proof_commit": "4ff910bd715a8160b2bda902a986f7aca664c4a4",
+  "reviewed_experimental_binary_sha256": "29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4",
+  "reviewed_experimental_receipt_sha256": "2b036fc2ad909c6958e5d96a9541f4dc96e95b4b1f04734d1ce70ee3a408997f",
+  "reviewed_source_commit": "d85f272ac8199e68d6204557e0b4cbd59f2e86f3",
   "status": "EXPERIMENTAL_NOT_VALIDATED"
 }
