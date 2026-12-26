@@ -103,6 +103,22 @@ class ArtifactTests(unittest.TestCase):
                 artifact.pack(self.binary_path,REVISION,self.pack_dir)
         self.assertEqual(list(self.pack_dir.iterdir()),[])
 
+    def test_stale_or_unresolved_provenance_refused(self)->None:
+        with patch.object(artifact,"SOURCE_TREE","PENDING"):
+            with self.assertRaisesRegex(artifact.ArtifactError,"reviewed source tree"):
+                artifact.pack(self.binary_path,REVISION,self.pack_dir)
+        self.assertEqual(list(self.pack_dir.iterdir()),[])
+        path,digest=self.pack()
+        verified=artifact.verify_archive(path,digest,REVISION)
+        current=json.loads(verified.manifest)
+        self.assertEqual(current["reviewed_source_commit"],"d85f272ac8199e68d6204557e0b4cbd59f2e86f3")
+        self.assertEqual(current["python_reference"],"6bd3407724a76ffb30be891b9e6759911c769186")
+        self.assertEqual(current["identity_policy"],"strict-A")
+        stale={**current,"reviewed_source_commit":"d143172dbacbaa9c645abe3488a9cade1b2fdbf9","python_reference":"36bb1df7096f2e68c3446c0943142d3d2fe90f1f"}
+        stale.pop("identity_policy")
+        metadata=(json.dumps(stale,sort_keys=True,separators=(",",":"),ensure_ascii=True)+"\n").encode()
+        self.reject_bytes(artifact.canonical_archive(self.binary,metadata))
+
     def test_pack_refuses_overwrite(self)->None:
         f,digest=self.pack();before=f.read_bytes()
         with self.assertRaises(FileExistsError):

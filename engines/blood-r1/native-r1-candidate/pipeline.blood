@@ -82,6 +82,30 @@ pub fn compile(data: [u8], mode: str, policy: policy_seed.Resolution) -> Result 
     }
     // The native adapter's output already has the closed, enforced
     // contract: invalid raw types cannot be constructed from a record.
+    // Policy A (experimental): exact decoded identity within this compilation.
+    // Count only successfully typed records; preserve prior adapter errors.
+    // The canonical JSON spelling keeps lossless codepoints, including
+    // isolated surrogates. Do not compare raw JSON, normalized text or values.
+    let identity_counts = Map.new<str, u64>()
+    let has_duplicates = false
+    for fact in facts {
+        let key = lossless_text.json_ascii(fact.id)
+        let count = identity_counts.lookup(key) ?? 0u64
+        identity_counts.insert(key, count + 1u64)
+        if count == 1u64 { has_duplicates = true }
+    }
+    if has_duplicates {
+        // One diagnostic per occurrence, in encounter order. All repeated
+        // identities are quarantined before source assertions/normalization.
+        // Keep valid unique facts only for the existing diagnostic stages;
+        // the accumulated errors below still block the entire document.
+        for fact in facts {
+            if (identity_counts.lookup(lossless_text.json_ascii(fact.id)) ?? 0u64) > 1u64 {
+                errors.push(fault("INPUT_CONTRACT_ERROR", "fact_id is duplicated within the compilation"))
+            }
+        }
+        facts.retain { fact => (identity_counts.lookup(lossless_text.json_ascii(fact.id)) ?? 0u64) == 1u64 }
+    }
     let declarations = Vec.new<Declaration>()
     let ids = Vec.new<Vec<u32>>()
     for fact in facts {
