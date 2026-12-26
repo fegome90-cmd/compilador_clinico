@@ -1,0 +1,51 @@
+namespace feed
+
+pub struct Line {
+    number: u64,
+    text: str,
+}
+
+// Python str.splitlines() includes the three ASCII record separators.
+priv fn line_break(c: u32) -> bool {
+    (9 < c && c <= 13) || (28 <= c && c <= 30) ||
+        c == 133 || c == 0x2028 || c == 0x2029
+}
+
+pub fn read_lines(data: [u8]) -> Vec<Line> fails { std.Malformed } {
+    let text = std.text.from_utf8_slice(data)?
+    let lines = Vec.new<Line>()
+    let start: u64 = 0
+    let number: u64 = 1
+    let blank = true
+    for (at, c) in text.char_indices() {
+        if at < start { continue } // LF already consumed with CR
+        if !line_break(c) {
+            // Python strip() also treats ASCII unit separator as whitespace.
+            if c != 31 && !std.text.is_whitespace(c) { blank = false }
+            continue
+        }
+        if !blank { lines.push(Line { number, text: text[start..at].clone() }) }
+        start = at + std.bytes.utf8_step(data, at)?
+        if c == 13 && start < data.len() && data[start] == 10 { start += 1 }
+        number += 1
+        blank = true
+    }
+    if !blank { lines.push(Line { number, text: text[start..].clone() }) }
+    lines
+}
+
+// Synthetic parity probe only: emit numbered input lines, not clinical output.
+pub fn main() needs { std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut data)? != 0 {}
+    let lines = try { read_lines(data)? } catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.write_err_bytes("INPUT_CONTRACT_ERROR\tbytes are not valid UTF-8\n")?
+            std.sys.Process.exit(3)
+            return
+        }
+    }
+    for line in lines {
+        std.sys.Stdio.write_out("${line.number}\t${line.text}\n")?
+    }
+}
