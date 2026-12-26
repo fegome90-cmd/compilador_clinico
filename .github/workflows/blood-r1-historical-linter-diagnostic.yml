@@ -1,0 +1,235 @@
+name: Blood R1 historical linter diagnostic (experimental)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-historical-regression-gate' && github.event.pull_request.draft == true && github.event.action == 'synchronize' && github.event.number == 35 && github.event.before == 'c515cacaf006f1d5034c6b7b7d61f3d6a105068c' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      EVENT_BEFORE: "${{ github.event.before }}"
+      EVENT_AFTER: "${{ github.event.after }}"
+      PREVIOUS_HEAD: c515cacaf006f1d5034c6b7b7d61f3d6a105068c
+      PREVIOUS_TREE: 99e81e050021fa160569ef30be04fde766646357
+      BASE_MAIN: be29ea42e2496cb5908e6024d07fbe9f43998065
+      BASE_TREE: d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+      CORPUS_BLOB: 672b2f072fd54689162aeb93f41eb2eb9d750099
+      SOURCE_MANIFEST: f6df0c33c802e5467b9aeabde6f8055110c79ee91ab40ec20448d68f101f8a17
+      GENERATED_MODULE: d49e5aacdbb96fd890b2394b54061c0b599e3ee21ab92721ccdccfd3677cc6ce
+      PYTHON_VERSION: "3.12.14"
+    steps:
+      - name: Checkout exact diagnostic draft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify scope, immutable source and exact prior corpus
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_BASE" = "$BASE_MAIN"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EVENT_BEFORE" = "$PREVIOUS_HEAD"
+          test "$EVENT_AFTER" = "$EXPECTED_HEAD"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $PREVIOUS_HEAD"
+          test "$(git rev-list --parents -n 1 "$PREVIOUS_HEAD")" = "$PREVIOUS_HEAD $BASE_MAIN"
+          test "$(git rev-parse "$PREVIOUS_HEAD^{tree}")" = "$PREVIOUS_TREE"
+          test "$(git rev-parse "$BASE_MAIN^{tree}")" = "$BASE_TREE"
+          test "$(git rev-parse HEAD:engines/blood-r1/pilot_closure.py)" = "$CORPUS_BLOB"
+          git diff --check "$BASE_MAIN" HEAD
+          python3 -B - <<'PY'
+          import os,subprocess,sys
+          paths=subprocess.check_output(["git","diff","--no-renames","--name-status",os.environ["PREVIOUS_HEAD"],"HEAD"],text=True).splitlines()
+          assert paths==["A\t.github/workflows/blood-r1-historical-linter-diagnostic.yml"]
+          sys.path.insert(0,"engines/blood-r1")
+          import artifact
+          assert artifact.SOURCE_MANIFEST_SHA256==os.environ["SOURCE_MANIFEST"]
+          artifact.verify_sources()
+          PY
+          WORK=$(mktemp -d "$RUNNER_TEMP/blood-diagnostic.XXXXXXXX")
+          mkdir -m 700 "$WORK/reference" "$WORK/source" "$WORK/cache" "$WORK/public"
+          git archive "$BASE_MAIN" src | tar -x -C "$WORK/reference"
+          git archive "$BASE_MAIN" engines/blood-r1/native-r1-candidate | tar -x -C "$WORK/source"
+          echo "DIAGNOSTIC_WORK=$WORK" >> "$GITHUB_ENV"
+
+      - name: Pinned Python as in prior PR 35
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "3.12.14"
+          enable-cache: false
+
+      - name: Pinned official toolchain as in PR 34 and PR 35
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -c 'import sys,os; assert ".".join(map(str,sys.version_info[:3]))==os.environ["PYTHON_VERSION"]'
+          CLANG_BIN=$(command -v clang-18)
+          printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
+          cd "$DIAGNOSTIC_WORK"
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Regenerate the same test source once, without repeating either CLI oracle
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -I -B - > "$DIAGNOSTIC_WORK/generate.log" 2>&1 <<'PY' || { echo "::error::Pinned historical test generation failed."; exit 1; }
+          import hashlib,os,sys
+          from pathlib import Path
+          w=Path(os.environ["DIAGNOSTIC_WORK"])
+          sys.path.insert(0,str(Path("engines/blood-r1").resolve()))
+          import pilot_closure as corpus
+          corpus.verify_current(w/"reference")
+          vectors=corpus.linter_vectors(w/"reference")
+          assert len(vectors)==237 and sum(1+len(v["aliases"]) for v in vectors)==240
+          module=corpus.emit_linter_module(vectors)
+          assert hashlib.sha256(module).hexdigest()==os.environ["GENERATED_MODULE"]
+          assert module.count(b'\ntest "historical #13 ')==237
+          target=w/"source/engines/blood-r1/native-r1-candidate/historical_linter_regressions.blood"
+          with target.open("xb") as f: f.write(module)
+          PY
+
+      - name: Execute the previously failing source-only test command exactly once
+        run: |
+          set -euo pipefail
+          W="$DIAGNOSTIC_WORK"
+          cd "$W/source/engines/blood-r1/native-r1-candidate"
+          test "$(sha256sum historical_linter_regressions.blood | cut -d' ' -f1)" = "$GENERATED_MODULE"
+          rc=0
+          BLOOD_CACHE_DIR="$W/cache" blood test > "$W/native-tests.log" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$W/native-exit.txt"
+          test "$(sha256sum historical_linter_regressions.blood | cut -d' ' -f1)" = "$GENERATED_MODULE"
+
+      - name: Sanitize diagnostic observations (never copy raw text or identifiers)
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -I -B - <<'PY'
+          import collections,hashlib,json,os,re,subprocess
+          from pathlib import Path
+          def summarize(log, source, returncode, truncated):
+              # Matches the pinned upstream k2_render_text/k2_text_observation
+              # and diagnostic renderer formats. Only closed categories and
+              # bounded line numbers/counters survive; unknown text is discarded.
+              lines=source.splitlines()
+              decl={m[1]:i for i,line in enumerate(lines,1)
+                    if (m:=re.fullmatch(r'test "historical #13 ([a-z0-9-]+)" \{',line))}
+              assert len(decl)==237
+              ansi=re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+              stages=r"parse|resolve|check|access|lower|codegen|emit|link|bind|build|load|sig|contract|expand|solve"
+              phase=re.compile(r"\[("+stages+r")\]\s+(?:rejected|unsupported|failed|error)\b|\b("+stages+r")\[[a-z][a-z0-9_]*\]")
+              pos=re.compile(r"(?:^|[/ \t>])historical_linter_regressions\.blood:(\d{1,5}):(\d{1,4})\b")
+              summary=re.compile(r"^(?:ok )?(?:listed=(\d+) )?picked=(\d+) executed=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+) refused=(\d+)(?: cached=(\d+))?$")
+              named=re.compile(r"^historical_linter_regressions\.historical #13 ([a-z0-9-]+) \(depth \d+, [A-Za-z]+\) ")
+              refused=re.compile(r"^refused historical_linter_regressions\.historical #13 ([a-z0-9-]+):")
+              stop=re.compile(r"^  (fail|timeout|crash|gap|drift) cases=\d+\b")
+              phases=collections.Counter()
+              stops=collections.Counter()
+              source_lines=set()
+              case_lines=set()
+              summaries=[]
+              summary_ok=False
+              current=None
+              refusal_rows=0
+              for raw in log.splitlines():
+                  line=ansi.sub("",raw)
+                  for m in phase.finditer(line):phases[m[1] or m[2]]+=1
+                  for m in pos.finditer(line):
+                      n,c=int(m[1]),int(m[2])
+                      if 1<=n<=len(lines) and 1<=c<=len(lines[n-1].encode('utf-8'))+1:
+                          source_lines.add(n)
+                  m=summary.fullmatch(line)
+                  if m:
+                      vals=[int(x or "0") for x in m.groups()]
+                      if all(0<=n<=100000 for n in vals):
+                          summary_ok=line.startswith("ok ")
+                          summaries.append(dict(zip(("listed","picked","executed","passed","failed","skipped","refused","cached"),vals)))
+                  if line and not line.startswith((" ","\t")):
+                      m=named.match(line);current=decl.get(m[1]) if m else None
+                  m=stop.match(line)
+                  if m:
+                      stops[m[1]]+=1
+                      if current is not None:case_lines.add(current)
+                  if line.startswith("refused "):
+                      refusal_rows+=1
+                      m=refused.match(line)
+                      if m and m[1] in decl:case_lines.add(decl[m[1]])
+              counts=summaries[0] if len(summaries)==1 and not truncated else None
+              passed=(returncode==0 and summary_ok and not phases and not stops and not refusal_rows and counts==dict(listed=0,picked=263,executed=263,passed=263,failed=0,skipped=0,refused=0,cached=0))
+              if passed: verdict="PASS_SCOPED_SOURCE_ONLY"
+              elif phases: verdict="COMPILER_DIAGNOSTIC_OBSERVED"
+              elif stops or (counts and counts["failed"]): verdict="TEST_FAILURE_OBSERVED"
+              elif refusal_rows or (counts and counts["refused"]): verdict="REFUSAL_OBSERVED"
+              elif returncode==0: verdict="SUMMARY_MISMATCH"
+              else: verdict="UNCLASSIFIED_NONZERO"
+              return {
+                  "verdict":verdict,"source_only_pass":passed,"native_exit":returncode,
+                  "summary_matches":len(summaries),"summary":counts,
+                  "compiler_phase_counts":dict(phases),"test_stop_counts":dict(stops),
+                  "refusal_rows":refusal_rows,"source_line_count":len(source_lines),
+                  "source_lines":sorted(source_lines)[:32],"case_declaration_line_count":len(case_lines),
+                  "case_declaration_lines":sorted(case_lines)[:32],"parse_truncated":truncated,
+              }
+          def sha(path):
+              h=hashlib.sha256()
+              with path.open("rb") as f:
+                  for chunk in iter(lambda:f.read(65536),b""):h.update(chunk)
+              return h.hexdigest()
+          e=os.environ
+          w=Path(e["DIAGNOSTIC_WORK"])
+          module=w/"source/engines/blood-r1/native-r1-candidate/historical_linter_regressions.blood"
+          assert sha(module)==e["GENERATED_MODULE"]
+          logfile=w/"native-tests.log"
+          size=logfile.stat().st_size
+          cap=4*1024*1024
+          with logfile.open("rb") as f:
+              if size<=cap: raw=f.read(cap)
+              else:
+                  first=f.read(cap//2);f.seek(-cap//2,2);raw=first+b"\n"+f.read(cap//2)
+          rc=int((w/"native-exit.txt").read_text())
+          assert 0<=rc<=255
+          observed=summarize(raw.decode("utf-8",errors="replace"),module.read_text(),rc,size>cap)
+          receipt={
+              "schema":"blood-r1-source-diagnostic-v1","repo":e["GITHUB_REPOSITORY"],
+              "run_id":e["GITHUB_RUN_ID"],"run_attempt":1,"head_commit":e["EXPECTED_HEAD"],
+              "head_tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+              "base_commit":e["BASE_MAIN"],"previous_head":e["PREVIOUS_HEAD"],"corpus_blob":e["CORPUS_BLOB"],
+              "source_manifest_sha256":e["SOURCE_MANIFEST"],"generated_module_sha256":e["GENERATED_MODULE"],
+              "native_log_sha256":sha(logfile),"native_log_bytes":size,
+              "prior_cli_run_id":52011599813,"cli_repeated":False,"coverage_measured":False,
+              "clinical_approved":False,"promotion_eligible":False,**observed,
+          }
+          assert e["GITHUB_RUN_ATTEMPT"]=="1" and e["GITHUB_RUN_ID"].isdigit()
+          assert e["GITHUB_REPOSITORY"]=="fegome90-cmd/compilador_clinico"
+          raw=(json.dumps(receipt,sort_keys=True,indent=2)+"\n").encode()
+          assert len(raw)<=16384
+          with (w/"public/receipt.json").open("xb") as f:f.write(raw)
+          PY
+          git diff --exit-code
+
+      - name: Public bounded diagnostic receipt only (even on test failure)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-historical-linter-diagnostic-receipt
+          path: ${{ env.DIAGNOSTIC_WORK }}/public/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Preserve the real test status; no promotion on a diagnostic
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -I -B -c 'import json,os,sys; from pathlib import Path; r=json.loads((Path(os.environ["DIAGNOSTIC_WORK"])/"public/receipt.json").read_bytes()); sys.exit(0 if r["source_only_pass"] is True and r["native_exit"]==0 else 1)' || { echo "::error::Source-only diagnostic gate did not pass."; exit 1; }
