@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   publication-native:
-    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.action == 'synchronize' && github.event.pull_request.number == 36 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-publication-source-events' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.event.before == '2483abe7f9d855221ed184255d8ebf9dd9874d94' && github.event.after == github.event.pull_request.head.sha && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.action == 'synchronize' && github.event.pull_request.number == 36 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == true && github.head_ref == 'experiment/blood-r1-publication-source-events' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.event.before == '931e641009d9fa6c8d1c20d42efacd619055eceb' && github.event.after == github.event.pull_request.head.sha && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -21,7 +21,7 @@ jobs:
       EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
       EXPECTED_BEFORE: "${{ github.event.before }}"
       EXPECTED_AFTER: "${{ github.event.after }}"
-      FAILED_HEAD: 2483abe7f9d855221ed184255d8ebf9dd9874d94
+      FAILED_HEAD: 931e641009d9fa6c8d1c20d42efacd619055eceb
       BASE: be29ea42e2496cb5908e6024d07fbe9f43998065
       PR31: d85f272ac8199e68d6204557e0b4cbd59f2e86f3
       PR32: bbe717d31674499490f564cda5234d77a4ee7849
@@ -52,10 +52,14 @@ jobs:
           test "$(git rev-parse HEAD^)" = "$FAILED_HEAD"
           test "$(git rev-list --count "$FAILED_HEAD"..HEAD)" = 1
           test "$(git cat-file -p HEAD | grep -c '^parent ')" = 1
-          test "$(git rev-parse "$FAILED_HEAD^")" = "$BASE"
+          test "$(git rev-parse "$FAILED_HEAD^")" = 2483abe7f9d855221ed184255d8ebf9dd9874d94
           test "$(git cat-file -p "$FAILED_HEAD" | grep -c '^parent ')" = 1
-          test "$(git rev-parse "$FAILED_HEAD^{tree}")" = 1864107b0a258354d4b0ae3a7cebf931d6305abb
-          test "$(git rev-list --count "$BASE"..HEAD)" = 2
+          test "$(git rev-parse "$FAILED_HEAD^{tree}")" = d06418bd12943754a4cc611d152aa0535492536f
+          test "$(git rev-parse "$FAILED_HEAD^^")" = "$BASE"
+          test "$(git cat-file -p "$FAILED_HEAD^" | grep -c '^parent ')" = 1
+          test "$(git rev-parse "$BASE^{tree}")" = d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+          test "$(git rev-parse "$FAILED_HEAD^1^{tree}")" = 1864107b0a258354d4b0ae3a7cebf931d6305abb
+          test "$(git rev-list --count "$BASE"..HEAD)" = 3
           git diff --check "$FAILED_HEAD" HEAD
           git diff --exit-code --no-renames --diff-filter=ACDRTUXB "$FAILED_HEAD" HEAD
           test -z "$(git status --porcelain)"
@@ -77,9 +81,7 @@ jobs:
           cmp "$ROOT/scope.txt" "$ROOT/actual.txt"
           cat <<'RETRY_SCOPE' > "$ROOT/retry-scope.txt"
           .github/workflows/blood-r1-publication-events.yml
-          engines/blood-r1/source-events-publication/README.md
           engines/blood-r1/source-events-publication/measure.py
-          engines/blood-r1/source-events-publication/prepare.py
           RETRY_SCOPE
           git diff --no-renames --name-only "$FAILED_HEAD" HEAD | LC_ALL=C sort > "$ROOT/retry-actual.txt"
           cmp "$ROOT/retry-scope.txt" "$ROOT/retry-actual.txt"
@@ -124,7 +126,7 @@ jobs:
             cat <<'PROBE_PINS' | sha256sum -c
           9ba78f2863910594071e242e7a417197bd2fe02fe51ca686ceeff2a92b72f2a7  README.md
           e9ceb845db914936083ddd3b967382acfe0410917e27f5c06175b86b59358fd6  c_sink_control.c
-          9954a5f0410ceeeab1c6c51bda8d9bc19b5f2fe5e6750fa199e2de1d5f5c7954  measure.py
+          59afc9b37476864c24ad404c70cdb91002921553b9b903006b86c404f72cf25e  measure.py
           59c822d1155735cddec482389633fc90ac12834072136423c75650610370a558  pins.json
           0f120383457fbb0411164a6d2d477c96643bd4ce845685717e31c9e90ebcb610  prepare.py
           ce3b0d095c5624835354ec14c3f1f582bc376e9d1806d35bbb61f179b8135dce  test_static.py
@@ -404,6 +406,42 @@ jobs:
               phase=phase_scalar(root/"native-phase.txt",{"SETUP","CHECK","LINT","TEST","POSTCHECK","COMPLETE"})
               rc=phase_scalar(root/"native-exit.txt",{str(i) for i in range(256)})
               r["native_failure_diagnostic"]=native_diagnostic(raw_native,os.environ["TEST_SHA"],phase,rc)
+          # A comparator failure publishes only the bounded, typed diagnostic projection.
+          # It remains a FAIL: there is no equality rule or normalization exception here.
+          comparison=root/"comparison-failure.private.json"
+          if outcomes["MEASURE"]=="failure":
+              r["comparison_failure_state"]="NO_COMPARISON_RECEIPT"
+              if comparison.is_file() and not comparison.is_symlink():
+                  try:
+                      q=json.loads(bounded(comparison,8192),object_pairs_hook=strict)
+                      assert set(q)=={"schema","status","source_coverage_gate","rank","case","initial","other_case","other_initial","fields"}
+                      assert q["schema"]=="publication_comparison_failure_v1" and q["status"]=="NATIVE_BEHAVIOR_SYSCALLS_DIFFER"
+                      assert q["source_coverage_gate"]==r["source_coverage_gate"] and type(q["rank"]) is int and 0<=q["rank"]<21
+                      assert all(q[k] in set(EXPECTED)|{"UNKNOWN"} for k in ("case","other_case"))
+                      assert all(q[k] in {"existing","absent","missing-parent","UNKNOWN"} for k in ("initial","other_initial"))
+                      def fp(v):
+                          assert set(v)=={"kind","length_bytes","sha256"} and v["kind"] in {"bytes","json"}
+                          assert type(v["length_bytes"]) is int and 0<=v["length_bytes"]<=4*1024*1024
+                          hexdigest(v["sha256"])
+                      classes={"case_identity","behavior_schema","exit","stdout","stderr","target","old_link","same_inode","injected_syscalls","mutations"}
+                      calls={"open","openat","openat2","creat","mkdir","mkdirat","rmdir","unlink","unlinkat","rename","renameat","renameat2","link","linkat","symlink","symlinkat","truncate","chmod","fchmodat","chown","fchownat","write","fsync","fdatasync","UNKNOWN"}
+                      assert isinstance(q["fields"],list) and 0<len(q["fields"])<=10
+                      assert len({v["field"] for v in q["fields"]})==len(q["fields"])
+                      for v in q["fields"]:
+                          assert v["field"] in classes
+                          normal={"field","original","instrumented"}
+                          paired={"original_count","instrumented_count","first_index","original_class","instrumented_class","original_item","instrumented_item"}
+                          assert set(v)==normal or (set(v)==normal|paired and v["field"] in {"injected_syscalls","mutations"})
+                          for k in ("original","instrumented"):fp(v[k])
+                          if set(v)==normal|paired:
+                              assert all(type(v[k]) is int and 0<=v[k]<=65536 for k in ("original_count","instrumented_count","first_index"))
+                              assert v["first_index"]<=min(v["original_count"],v["instrumented_count"])
+                              assert v["original_class"] in calls and v["instrumented_class"] in calls
+                              fp(v["original_item"]);fp(v["instrumented_item"])
+                      r["comparison_failure"]=q
+                      r["comparison_failure_state"]="BOUNDED_COMPARISON_RECEIPT"
+                  except (AssertionError,ValueError,TypeError,KeyError,OSError,UnicodeError,RecursionError):
+                      r["comparison_failure_state"]="INVALID_COMPARISON_RECEIPT"
           # Never upload actual stdout/stderr (including hex), mutation args, raw trace or IR.
           if all(x=="success" for x in outcomes.values()):
               raw=bounded(root/"publication-result.private.json",524288)

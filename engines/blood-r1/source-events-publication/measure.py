@@ -147,22 +147,77 @@ def observed_process(cmd, kwargs, *, binary, trace_events, runner, oracle):
       "target":state(target),"old_link":state(Path(kwargs["cwd"])/"old-link"),
       "same_inode":bool(prior is not None and target.exists() and target.stat().st_ino==prior.st_ino),
       "injected_syscalls":trace_signature(syscalls),"mutations":mutations},event_open
-def run_existing(oracle,runner,binary,events_dir):
+@contextlib.contextmanager
+def paired_fixture_root(pairs,rank):
+    # One exact absolute synthetic work path per case, recreated sequentially.
+    # No arbitrary recursive deletion: the only reusable fixture entries are the
+    # oracle's known disposable source, seed, hardlink and target/output dir.
+    require(pairs.is_absolute() and pairs.resolve(strict=True)==pairs and pairs.is_dir()
+            and not pairs.is_symlink() and stat.S_IMODE(pairs.stat().st_mode)==0o700
+            and pairs.stat().st_uid==os.getuid()
+            and type(rank) is int and 0<=rank<=20,"invalid owned paired scratch")
+    parent_stat=pairs.stat()
+    root=pairs/f"case-{rank:02d}"
+    require(root.parent==pairs and not root.exists() and not root.is_symlink(),"fixture root not fresh")
+    root.mkdir(mode=0o700)
+    made=root.stat()
+    try:
+        yield str(root)
+    except BaseException:
+        # Deliberately do not reuse a failed fixture; the enclosing fresh
+        # TemporaryDirectory owns it and the gate stops.
+        raise
+    else:
+        require(pairs.is_dir() and not pairs.is_symlink() and root.is_dir() and not root.is_symlink()
+                and (pairs.stat().st_dev,pairs.stat().st_ino)==(parent_stat.st_dev,parent_stat.st_ino)
+                and (root.stat().st_dev,root.stat().st_ino)==(made.st_dev,made.st_ino)
+                and stat.S_IMODE(pairs.stat().st_mode)==stat.S_IMODE(root.stat().st_mode)==0o700
+                and pairs.stat().st_uid==root.stat().st_uid==os.getuid(),"paired scratch identity changed")
+        allowed_files={"input.jsonl","seed.json","old-link","out/record.txt"}
+        allowed_dirs={"out"}
+        # Inspect entire known fixture before unlinking anything. Unknown entries
+        # and symlinks fail closed; never sweep uncontrolled paths.
+        files=[];dirs=[]
+        for child in root.rglob("*"):
+            relative=child.relative_to(root).as_posix()
+            info=child.lstat()
+            if relative in allowed_files and stat.S_ISREG(info.st_mode):files.append(child)
+            elif relative in allowed_dirs and stat.S_ISDIR(info.st_mode):dirs.append(child)
+            else:raise ValueError("unexpected paired fixture entry")
+        for child in files:child.unlink()
+        for child in dirs:child.rmdir()
+        root.rmdir()
+        require(not root.exists() and not root.is_symlink(),"paired fixture root cleanup incomplete")
+def run_existing(oracle,runner,binary,events_dir,pairs):
     captures=[]; original=oracle.exercise; original_subprocess=oracle.subprocess
+    original_tempfile=oracle.tempfile
     original_argv=sys.argv; output=io.StringIO()
     def recording_exercise(candidate,**case):
         require(candidate==binary and case["label"] in EXPECTED,"unknown oracle case")
         label=case["label"]; expected=EXPECTED[label]
-        trace=None if events_dir is None else events_dir/f"event-{len(captures)}"
-        called=[]
+        rank=len(captures);require(rank<20,"existing oracle rank drift")
+        trace=None if events_dir is None else events_dir/f"event-{rank}"
+        called=[];allocated=[]
+        def synthetic_tempdir(*args,**kwargs):
+            # The pinned oracle has exactly these two temporary-directory roles.
+            # Leave strace logs genuinely independent. Substitute ONLY the case work root.
+            require(not args and set(kwargs)=={"prefix"},"oracle temporary directory call drift")
+            if kwargs["prefix"]=="r1-native-synthetic-":
+                require(not allocated,"duplicate oracle fixture directory")
+                allocated.append(True);return paired_fixture_root(pairs,rank)
+            require(kwargs["prefix"]=="r1-trace-","unknown oracle temporary directory role")
+            return tempfile.TemporaryDirectory(**kwargs)
         def patched_run(cmd,**kwargs):
-            require(not called,"unexpected second process invocation")
+            require(not called and allocated and Path(kwargs["cwd"])==pairs/f"case-{rank:02d}","oracle did not use paired root")
             r,record,event_open=observed_process(cmd,kwargs,binary=binary,trace_events=trace,runner=runner,oracle=oracle)
             called.append((record,event_open));return r
         oracle.subprocess=SimpleNamespace(run=patched_run)
+        oracle.tempfile=SimpleNamespace(TemporaryDirectory=synthetic_tempdir)
         try: result=original(candidate,**case)
-        finally: oracle.subprocess=original_subprocess
-        require(len(called)==1,"oracle process not observed")
+        finally:
+            oracle.subprocess=original_subprocess
+            oracle.tempfile=original_tempfile
+        require(len(called)==len(allocated)==1 and not (pairs/f"case-{rank:02d}").exists(),"oracle process or paired cleanup not observed")
         ids=None
         if events_dir is not None:
             if expected:
@@ -180,16 +235,16 @@ def run_existing(oracle,runner,binary,events_dir):
         with contextlib.redirect_stdout(output):
             require(oracle.main()==0,"oracle failed")
     finally:
-        oracle.exercise=original;oracle.subprocess=original_subprocess;sys.argv=original_argv
+        oracle.exercise=original;oracle.subprocess=original_subprocess;oracle.tempfile=original_tempfile;sys.argv=original_argv
     report=json.loads(output.getvalue())
     require(report["native_publication_gate"]=="PASS_SCOPED" and len(captures)==len(report["cases"])==20,"oracle case count")
     require([c["oracle"] for c in captures]==report["cases"],"oracle receipts differ")
     for initial in ("existing","absent"):
         require({c["case"] for c in captures if c["initial"]==initial}==set(EXPECTED)-{"create-missing-parent"},"oracle matrix drift")
     return captures
-def create_missing_parent(oracle,runner,binary,events_dir):
+def create_missing_parent(oracle,runner,binary,events_dir,pairs):
     # Deterministic real create failure; no fragile nth-open injection.
-    with tempfile.TemporaryDirectory(prefix="r1-publication-create-synthetic-") as t:
+    with paired_fixture_root(pairs,20) as t:
         root=Path(t);source=root/"input.jsonl";policy=root/"seed.json"
         source.write_bytes(oracle.ROW);policy.write_bytes(oracle.SEED)
         # The parent intentionally has no entry. The original oracle assumes an existing output dir;
@@ -209,11 +264,58 @@ def create_missing_parent(oracle,runner,binary,events_dir):
         return {"case":"create-missing-parent","initial":"missing-parent","behavior":behavior,"event_open":event_open,
           "oracle":{"case":"create-missing-parent","initial":"missing-parent","exit":70,"published":False,**report},"ids":ids,
           "event_sha256": None if trace_event is None else sha(trace_event.read_bytes())}
-def compare(original, instrumented):
+BEHAVIOR_FIELDS=("exit","stdout","stderr","target","old_link","same_inode","injected_syscalls","mutations")
+SYSCALL_CLASSES=frozenset(PATH_ARGS)|{"write","fsync","fdatasync"}
+def fingerprint(value,raw_hex=False):
+    # Diagnostic fingerprint only; not part of equality or case acceptance.
+    if raw_hex and isinstance(value,str) and re.fullmatch(r"(?:[0-9a-f]{2})*",value):
+        b=bytes.fromhex(value);kind="bytes"
+    else:
+        b=json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode();kind="json"
+    require(len(b)<=4*1024*1024,"diagnostic fingerprint too large")
+    return {"kind":kind,"length_bytes":len(b),"sha256":sha(b)}
+def syscall_class(value):
+    op=value.get("op") if isinstance(value,dict) else value[0] if isinstance(value,list) and value else None
+    return op if isinstance(op,str) and op in SYSCALL_CLASSES else "UNKNOWN"
+def compare_diagnostic(a,b,rank):
+    # All emitted identifiers are fixed fixture names/ranks or allowlisted field/syscall classes.
+    fields=[]
+    def add(field,left,right):
+        row={"field":field,"original":fingerprint(left,field in {"stdout","stderr"}),"instrumented":fingerprint(right,field in {"stdout","stderr"})}
+        if field in {"injected_syscalls","mutations"} and isinstance(left,list) and isinstance(right,list):
+            idx=next((i for i,(x,y) in enumerate(zip(left,right)) if x!=y),min(len(left),len(right)))
+            l=left[idx] if idx<len(left) else None;r=right[idx] if idx<len(right) else None
+            row.update({"original_count":len(left),"instrumented_count":len(right),"first_index":idx,
+                        "original_class":syscall_class(l),"instrumented_class":syscall_class(r),
+                        "original_item":fingerprint(l),"instrumented_item":fingerprint(r)})
+        fields.append(row)
+    ai=(a.get("case"),a.get("initial"));bi=(b.get("case"),b.get("initial"))
+    if ai!=bi:add("case_identity",ai,bi)
+    x,y=a["behavior"],b["behavior"]
+    if set(x)!=set(BEHAVIOR_FIELDS) or set(y)!=set(BEHAVIOR_FIELDS):add("behavior_schema",x,y)
+    for k in BEHAVIOR_FIELDS:
+        if (k in x)!=(k in y) or x.get(k)!=y.get(k):add(k,x.get(k),y.get(k))
+    # Unknown extra-field value changes are hashed as a whole; do not emit their names.
+    if not fields:add("behavior_schema",x,y)
+    require(type(rank) is int and 0<=rank<21,"invalid fixture rank")
+    return {"schema":"publication_comparison_failure_v1","status":"NATIVE_BEHAVIOR_SYSCALLS_DIFFER",
+            "source_coverage_gate":GATE,"rank":rank,
+            "case":ai[0] if ai[0] in EXPECTED else "UNKNOWN",
+            "initial":ai[1] if ai[1] in {"existing","absent","missing-parent"} else "UNKNOWN",
+            "other_case":bi[0] if bi[0] in EXPECTED else "UNKNOWN",
+            "other_initial":bi[1] if bi[1] in {"existing","absent","missing-parent"} else "UNKNOWN",
+            "fields":fields}
+def compare(original, instrumented, failure_receipt=None):
     require(len(original)==len(instrumented)==21,"21 cases required")
     hits=set(); rows=[]
-    for a,b in zip(original,instrumented,strict=True):
-        require((a["case"],a["initial"])==(b["case"],b["initial"]) and a["behavior"]==b["behavior"],"native behavior/syscalls differ")
+    for rank,(a,b) in enumerate(zip(original,instrumented,strict=True)):
+        identical=(a["case"],a["initial"])==(b["case"],b["initial"]) and a["behavior"]==b["behavior"]
+        if not identical and failure_receipt is not None:
+            diagnostic=compare_diagnostic(a,b,rank)
+            raw=json.dumps(diagnostic,sort_keys=True,separators=(",",":")).encode()+b"\n"
+            require(len(raw)<=8192,"diagnostic receipt size")
+            with failure_receipt.open("xb") as f:f.write(raw)
+        require(identical,"native behavior/syscalls differ")
         expected=EXPECTED[a["case"]];require(b["ids"]==expected and a["ids"] is None,"ordered event mismatch")
         x,y=a["oracle"],b["oracle"]
         require(set(x)==set(y),"oracle fields differ")
@@ -268,13 +370,15 @@ def measure(a):
     check_stage()
     raw=runner.read_regular(a.receipt,1048576);receipt=native_receipt(helper,raw)
     witness=runner.audit_emitted_ir(a.ir,a.llvm);require(witness["direct_sink_calls"]>0,"no real FFI witness")
-    with tempfile.TemporaryDirectory(prefix="r1-real-publication-events-") as logs:
-        event_dir=Path(logs)
-        baseline=run_existing(oracle,runner,a.original,None)
-        baseline.append(create_missing_parent(oracle,runner,a.original,None))
-        instrumented=run_existing(oracle,runner,a.instrumented,event_dir)
-        instrumented.append(create_missing_parent(oracle,runner,a.instrumented,event_dir))
-        result=compare(baseline,instrumented)
+    with tempfile.TemporaryDirectory(prefix="r1-real-publication-events-") as logs, tempfile.TemporaryDirectory(prefix="r1-native-paired-") as work:
+        event_dir=Path(logs);pairs=Path(work)
+        baseline=run_existing(oracle,runner,a.original,None,pairs)
+        baseline.append(create_missing_parent(oracle,runner,a.original,None,pairs))
+        require(not list(pairs.iterdir()),"original paired roots not cleared")
+        instrumented=run_existing(oracle,runner,a.instrumented,event_dir,pairs)
+        instrumented.append(create_missing_parent(oracle,runner,a.instrumented,event_dir,pairs))
+        require(not list(pairs.iterdir()),"instrumented paired roots not cleared")
+        result=compare(baseline,instrumented,a.out.parent/"comparison-failure.private.json")
     check_stage()
     require(orig==runner.elf(a.original) and inst==runner.elf(a.instrumented) and runner.elf(a.compiler)==COMPILER_SHA,"binary drift")
     require(receipt==native_receipt(helper,runner.read_regular(a.receipt,1048576)) and witness==runner.audit_emitted_ir(a.ir,a.llvm),"receipt/IR drift")
