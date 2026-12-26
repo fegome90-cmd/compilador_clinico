@@ -52,7 +52,7 @@ jobs:
           82e87e0a48e3005537c4a1b5ee988604add55b39941b4b3fb08e5a8a3eb3c84b  fixture/main.blood
           4c2c84e0ace360f21ea02b5937af3bbaee8747364dd3b5a7ada4482f8014586a  fixture/package.blood
           44da086372b2ec02560d1b2924d59ef343912330581ec04b96ce50ecab5b6a40  fixture/known-answer.json
-          28398ea14b49b9be0771b92c9637ca78222e273a0786a925ab2f4a2e2f1b8c10  source_events_probe.blood
+          1755220d5b365559f9dccf762985ab91e53498143d3d9d478c325d6bbbce9fe3  source_events_probe.blood
           d3e49b3abcd156bd74b05f14bcf5e8ad170328883a55d08d558b96a00e19e8f2  ordered_counter.c
           2d08a7ba8871c40d7bf0d03c0b924a913a22ffbcaa3eff12ff0c1923f30af030  instrumented-package.blood
           PINS
@@ -142,7 +142,7 @@ jobs:
           cd "$ROOT/helper-source"
           test ! -e compiler/rewrite/source_events_probe.blood
           cp "$PROBE/source_events_probe.blood" compiler/rewrite/source_events_probe.blood
-          test "$(git hash-object compiler/rewrite/source_events_probe.blood)" = 96981ebf0ce17b95f9ce120e4760fb762998a49f
+          test "$(git hash-object compiler/rewrite/source_events_probe.blood)" = 007188ce1ed54e2bad015f9c0f2ee1a81ac5d620
           mkdir -m 700 "$ROOT/helper-home"
           export HOME="$ROOT/helper-home"
           export BLOOD_CACHE_DIR="$ROOT/helper-cache"
@@ -152,7 +152,7 @@ jobs:
           BIN="$ROOT/tools/blood"
           "$BIN" --db "$ROOT/helper-db" check compiler/rewrite/source_events_probe.blood
           "$BIN" --db "$ROOT/helper-db" lint compiler/rewrite/source_events_probe.blood
-          /usr/bin/time -v "$BIN" --db "$ROOT/helper-db" build --dev blood.rewrite.b_min_probe_main -o "$ROOT/source-inventory-tool"
+          /usr/bin/time -v "$BIN" --db "$ROOT/helper-db" build --dev blood.rewrite.main -o "$ROOT/source-inventory-tool"
           test -x "$ROOT/source-inventory-tool"
       - name: Independent original AST spans before exact rewrite and build receipt
         run: |

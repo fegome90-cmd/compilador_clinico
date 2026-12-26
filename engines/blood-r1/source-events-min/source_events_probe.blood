@@ -11,6 +11,11 @@ priv fn b_probe_error(message: str) -> Error {
     Error { kind: .Syntax, message: message.clone() }
 }
 
+/// Reuse the public parser; rewrite.pass's parse_surface is file-private.
+priv fn b_probe_parse(text: str) -> blood.Surface fails { Error } {
+    try { blood.parse(text)? } catch { blood.Rejected { .. } => fail b_probe_error("file has syntax errors") }
+}
+
 priv fn b_probe_span(tree: blood.Surface, id: blood.SurfaceExprId, text: str) -> blood.TextSpan fails { Error } {
     if id.index() >= tree.exprs.len() { fail b_probe_error("bad surface expression id") }
     let span = tree.exprs[id.index()].span
@@ -84,7 +89,7 @@ priv fn b_probe_match(tree: blood.Surface, id: blood.SurfaceExprId, text: str, n
 priv const B_PROBE_HELPERS: str = "\nextern service SourceProbeSink {\n    fn hit(id: u32) = \"blood_source_probe_b_hit\"\n}\n\npriv fn source_probe_bool(false_id: u32, true_id: u32, value: bool) -> bool needs { SourceProbeSink } {\n    SourceProbeSink.hit(if value { true_id } else { false_id })\n    value\n}\n\npriv fn source_probe_arm(id: u32) needs { SourceProbeSink } {\n    SourceProbeSink.hit(id)\n}\n"
 
 priv fn b_probe_fixture(text: str) -> (str, str) fails { Error } {
-    let tree = parse_surface(text)?
+    let tree = b_probe_parse(text)?
     if tree.ns != "short_probe_b" || tree.scopes.len() != 0 {
         fail b_probe_error("unexpected fixture namespace")
     }
@@ -128,11 +133,11 @@ priv fn b_probe_fixture(text: str) -> (str, str) fails { Error } {
     state.edits.push(SpanEdit { lo: text.len(), hi: text.len(), after: B_PROBE_HELPERS })
     let BProbe { edits, rows, .. } = move state
     let rewritten = apply_span_edits(text, move edits)?
-    let _ = parse_surface(rewritten)?
+    let _ = b_probe_parse(rewritten)?
     (move rows, rewritten)
 }
 
-pub fn b_min_probe_main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.Malformed, Error } {
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.Malformed, Error } {
     let args = std.os.args()
     if args.len() != 1 { std.sys.Process.exit(2) }
     let text = std.sys.Fs.read_text(args[0])?
