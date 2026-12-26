@@ -171,6 +171,42 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain)"
 
+      - name: Replay the frozen portable corpus on the same policy A ELF
+        run: |
+          set -euo pipefail
+          LAB="$RUNNER_TEMP/blood-a-lab"
+          EVIDENCE="$RUNNER_TEMP/blood-a-evidence"
+          ORIGINAL=d46de752c3227d4aaa6c6a09c53c9d614f8822a2
+          HARDENED=36bb1df7096f2e68c3446c0943142d3d2fe90f1f
+          EXPECTED_ELF=29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4
+          test "$(cat "$EVIDENCE/binary.sha256")" = "$EXPECTED_ELF"
+          test "$(sha256sum "$LAB/clinical-r1-policy-a" | cut -d' ' -f1)" = "$EXPECTED_ELF"
+          git cat-file -e "$ORIGINAL^{commit}"
+          git cat-file -e "$HARDENED^{commit}"
+          git merge-base --is-ancestor "$ORIGINAL" "$HARDENED"
+          git merge-base --is-ancestor "$HARDENED" "$BASE_MAIN"
+          git diff --exit-code --no-renames "$HARDENED" "$BASE_MAIN" -- src
+          mkdir -m 700 "$LAB/reference-original" "$LAB/portable"
+          git archive "$ORIGINAL" src | tar -x -C "$LAB/reference-original"
+          git archive "$BASE_MAIN" engines/blood-r1/portable_parity.py \
+            engines/blood-r1/differential_current.py engines/blood-r1/portable-goldens.json \
+            | tar -x -C "$LAB/portable"
+          PORTABLE="$LAB/portable/engines/blood-r1"
+          (
+            cd "$PORTABLE"
+            printf '%s\n' \
+              'e6a056c93b4649219b96ce80cd8895fa21170c4f9270ce0079dea61711865595  portable_parity.py' \
+              'c59e0a2bb0c5bd3d54e561743df2d28d43b01d3f326eeff05542053cbeebd20d  differential_current.py' \
+              'a67c943bb59ecb1a9496116c6ba5f6e9ac20f7f195fab25353b4f92ee3d6741e  portable-goldens.json' \
+              | sha256sum -c
+          )
+          # The unchanged harness validates both exact historical Python source manifests.
+          "$PYTHON_BIN" -B "$PORTABLE/portable_parity.py" \
+            --official "$LAB/reference-original" --experimental "$LAB/reference-base" \
+            --candidate "$LAB/clinical-r1-policy-a" \
+            --report "$EVIDENCE/portable-replay.json" | tee "$EVIDENCE/portable-replay.log"
+          test "$(sha256sum "$LAB/clinical-r1-policy-a" | cut -d' ' -f1)" = "$EXPECTED_ELF"
+
       - name: Write a synthetic test receipt (not an activation receipt)
         run: |
           set -euo pipefail
@@ -206,9 +242,26 @@ jobs:
           binary = lab/"clinical-r1-policy-a"
           binary_sha = hashlib.sha256(binary.read_bytes()).hexdigest()
           assert binary_sha == (evidence/"binary.sha256").read_text().strip()
+          assert binary_sha == "29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4"
+          portable_bytes = (evidence/"portable-replay.json").read_bytes()
+          portable = json.loads(portable_bytes)
+          assert portable["binary_sha256"] == binary_sha
+          assert portable["goldens_sha256"] == "a67c943bb59ecb1a9496116c6ba5f6e9ac20f7f195fab25353b4f92ee3d6741e"
+          assert portable["oracle_pins"] == {
+              "official": "d46de752c3227d4aaa6c6a09c53c9d614f8822a2",
+              "experimental": "36bb1df7096f2e68c3446c0943142d3d2fe90f1f",
+          }
+          assert portable["native_portable_verdict"] == "PASS_SCOPED_EXPERIMENTAL"
+          assert not portable["reference_failures"] and not portable["portable_failures"]
+          assert (portable["unchanged_passed"], portable["adjudicated_passed"], portable["extension_passed"]) == (83, 11, 21)
+          assert len(portable["cases"]) == len({row["name"] for row in portable["cases"]}) == 115
+          for row in portable["cases"]:
+              assert row["portable_exact"] is True
+              assert set(row["observations"]) == {"official", "experimental", "native"}
+              assert all(set(surfaces) == {"stdout", "absent", "existing"} for surfaces in row["observations"].values())
           assert "picked=26 executed=26 passed=26 failed=0 skipped=0 refused=0" in (evidence/"blood-test.log").read_text()
           receipt = {
-              "schema": "blood-r1-policy-a-experiment-receipt-v1",
+              "schema": "blood-r1-policy-a-experiment-receipt-v2",
               "repo": os.environ["GITHUB_REPOSITORY"],
               "run_id": os.environ["GITHUB_RUN_ID"],
               "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
@@ -231,6 +284,17 @@ jobs:
               "invocations": count,
               "differential_sha256": hashlib.sha256(report_bytes).hexdigest(),
               "native": report["native"],
+              "portable_replay": {
+                  "report_sha256": hashlib.sha256(portable_bytes).hexdigest(),
+                  "verdict": portable["native_portable_verdict"],
+                  "historical_unchanged": 83,
+                  "historical_adjudicated": 11,
+                  "portable_extensions": 21,
+                  "cases": 115,
+                  "candidate_invocations": 345,
+                  "python_invocations": 690,
+                  "same_binary_sha256": binary_sha,
+              },
               "clinical_approved": False,
               "promotion_eligible": False,
               "staging_artifact_emitted": False,
@@ -260,6 +324,8 @@ jobs:
             ${{ runner.temp }}/blood-a-evidence/binary.sha256
             ${{ runner.temp }}/blood-a-evidence/differential.log
             ${{ runner.temp }}/blood-a-evidence/policy-a-differential.json
+            ${{ runner.temp }}/blood-a-evidence/portable-replay.json
+            ${{ runner.temp }}/blood-a-evidence/portable-replay.log
             ${{ runner.temp }}/blood-a-evidence/receipt.json
           if-no-files-found: error
           retention-days: 7
