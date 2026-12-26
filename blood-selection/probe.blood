@@ -1,0 +1,25 @@
+namespace selection
+
+// Test-only protocol: mode followed by zero or more canonical IDs.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let parts = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?.split("|")
+    let ids = Vec.new<str>()
+    for i in 1..parts.len() {
+        ids.push(parts[i].clone())
+    }
+    let out = ""
+    match select(CanonicalRefs { ids: ids }, parts[0]) {
+        .Selected(doc) => {
+            out.push("${doc.document_mode}\n")
+            for entry in doc.entries {
+                out.push("${entry.clinical_fact_ref}|${entry.presentation_role}\n")
+            }
+        },
+        .Rejected(errors) => {
+            for error in errors {
+                out.push("${error.code}|${error.message}\n")
+            }
+        },
+    }
+    std.sys.Stdio.write_out(out)?
+}

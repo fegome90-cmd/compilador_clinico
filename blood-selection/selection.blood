@@ -1,0 +1,95 @@
+namespace selection
+
+// Projection of the admissible aggregate: unique IDs in (field, id) order.
+// Clinical values remain exclusively in the canonical facts.
+pub struct CanonicalRefs {
+    ids: Vec<str>
+}
+
+pub struct DocumentEntry {
+    clinical_fact_ref: str
+    presentation_role: str
+}
+
+pub struct DocumentIR {
+    document_mode: str
+    entries: Vec<DocumentEntry>
+}
+
+pub struct Diagnostic {
+    code: str
+    message: str
+}
+
+pub enum Selection {
+    Selected { document: DocumentIR }
+    Rejected { diagnostics: Vec<Diagnostic> }
+}
+
+const MODE: str = "NURSING_RECORD_TELEGRAPHIC"
+
+fn hex(c: u32, width: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..width {
+        let index = (c.to_u64() >> ((width - i - 1) * 4)) & 15
+        out.push(digits[index..index+1])
+    }
+    out
+}
+
+// Python repr escapes Unicode Other and Separator except for ASCII space.
+fn quoted_mode(mode: str) -> str {
+    let quote = if mode.contains("'") && !mode.contains("\"") { "\"" } else { "'" }
+    let out = quote.clone()
+    for c in mode.chars() {
+        if c == 9 { out.push("\\t") }
+        else if c == 10 { out.push("\\n") }
+        else if c == 13 { out.push("\\r") }
+        else if !printable(c) {
+            if c < 256 { out.push("\\x${hex(c, 2)}") }
+            else if c < 65536 { out.push("\\u${hex(c, 4)}") }
+            else { out.push("\\U${hex(c, 8)}") }
+        } else {
+            if c == 92 || c == quote.byte(0).to_u32() { out.push("\\") }
+            std.text.push_char(mut out, c)
+        }
+    }
+    out.push(quote)
+    out
+}
+
+pub fn select(facts: CanonicalRefs, mode: str) -> Selection {
+    if mode != MODE || facts.ids.len() == 0 {
+        let name = quoted_mode(mode)
+        let errors = Vec.new<Diagnostic>()
+        if mode != MODE {
+            errors.push(Diagnostic {
+                code: "DOCUMENT_SELECTION_ERROR"
+                message: "unknown document mode $name — supported modes: ['$MODE']"
+            })
+        }
+        if facts.ids.len() == 0 {
+            errors.push(Diagnostic {
+                code: "DOCUMENT_SELECTION_ERROR"
+                message: "no admissible canonical facts for document mode $name — cannot assemble a document"
+            })
+        }
+        return .Rejected(errors)
+    }
+    let entries = Vec.new<DocumentEntry>()
+    for id in facts.ids {
+        entries.push(DocumentEntry {
+            clinical_fact_ref: id.clone()
+            presentation_role: "telegraphic_entry"
+        })
+    }
+    .Selected(DocumentIR { document_mode: mode.clone(), entries: entries })
+}
+
+test "enumerate both faults without a partial document" {
+    match select(CanonicalRefs { ids: [] }, "bad") {
+        .Rejected(errors) => assert errors.len() == 2,
+        .Selected(_) => assert false,
+    }
+}
