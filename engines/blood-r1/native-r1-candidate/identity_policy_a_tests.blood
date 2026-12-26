@@ -1,0 +1,111 @@
+namespace identity_policy_a_tests
+
+// Synthetic pure pipeline tests for experimental identity policy A.
+// No filesystem, Stdio, Process, Env, native ABI or helper instrumentation.
+priv const MODE: str = "NURSING_RECORD_TELEGRAPHIC"
+priv const SEED: str = r#"{"terms":["synthetic-veto"]}"#
+priv const FC: str = r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#
+priv const TA: str = r#"{"fact_id":"synthetic-ta","field_id":"TA","raw_value":"118/77","provenance":{"source_kind":"monitor","source_ref":"synthetic-b"},"source_asserted_certainty":"candidate"}"#
+
+priv fn assert_duplicate_survivor(result: pipeline.Result, occurrences: u64) {
+    let .Blocked(errors) = result.outcome else { assert false; return }
+    assert pipeline.exit_code(errors) == 3u8 && errors.len() == occurrences
+    for d in errors {
+        assert d.code == "INPUT_CONTRACT_ERROR"
+        assert d.message == "fact_id is duplicated within the compilation"
+        assert d.path is .None
+    }
+    assert result.source_assertions.len() == 1
+    assert lossless_text.compare(result.source_assertions[0].id, lossless_text.from_utf8("synthetic-ta")) is .Equal
+    assert result.source_assertions[0].source_asserted == "candidate"
+}
+
+test "policy A rejects all valid reused identities across record differences and orders" {
+    let policy = policy_seed.validate(SEED, "synthetic seed")?
+    for changed in [
+        FC,
+        r#"{"fact_id":"synthetic-fc","field_id":"TA","raw_value":"118/77","provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#,
+        r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":91,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
+        r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70.0,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
+        r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":null,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
+        r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70,"provenance":{"source_kind":"lab","source_ref":"synthetic-c"},"source_asserted_certainty":"confirmed"}"#,
+        r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"candidate"}"#,
+        r#"{"fact_id":"synthetic-\u0066c","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#,
+    ] {
+        let first = std.text.join([FC, changed, TA], "\n")
+        let second = std.text.join([changed, TA, FC], "\n")
+        assert_duplicate_survivor(pipeline.compile(first, MODE, policy), 2u64)
+        assert_duplicate_survivor(pipeline.compile(second, MODE, policy), 2u64)
+    }
+    assert_duplicate_survivor(pipeline.compile(std.text.join([FC, FC, TA, FC], "\n"), MODE, policy), 3u64)
+}
+
+test "all duplicate groups are quarantined and no selection is publishable" {
+    let policy = policy_seed.validate(SEED, "synthetic seed")?
+    let result = pipeline.compile(std.text.join([FC, TA, FC, TA], "\n"), MODE, policy)
+    let .Blocked(errors) = result.outcome else { assert false; return }
+    assert pipeline.exit_code(errors) == 3u8 && errors.len() == 5
+    for i in 0..4 {
+        assert errors[i].code == "INPUT_CONTRACT_ERROR"
+        assert errors[i].message == "fact_id is duplicated within the compilation"
+    }
+    assert errors[4].code == "DOCUMENT_SELECTION_ERROR"
+    assert result.source_assertions.is_empty()
+}
+
+test "invalid same-id record is not a valid duplicate and later stages still accumulate" {
+    let policy = policy_seed.validate(SEED, "synthetic seed")?
+    let invalid = r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":true,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
+    let result = pipeline.compile(std.text.join([FC, invalid, TA], "\n"), MODE, policy)
+    let .Blocked(errors) = result.outcome else { assert false; return }
+    assert pipeline.exit_code(errors) == 4u8 && errors.len() == 1 && errors[0].code == "TYPE_ERROR"
+    assert result.source_assertions.len() == 2
+    let second = r#"{"fact_id":"synthetic-fc","field_id":"FC","raw_value":70.0,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"candidate"}"#
+    let veto = r#"{"fact_id":"synthetic-veto-id","field_id":"TA","raw_value":"synthetic-veto","provenance":{"source_kind":"monitor","source_ref":"synthetic-b"},"source_asserted_certainty":"likely"}"#
+    let mixed = pipeline.compile(std.text.join([FC, invalid, veto, second], "\n"), MODE, policy)
+    let .Blocked(issues) = mixed.outcome else { assert false; return }
+    assert pipeline.exit_code(issues) == 3u8 && issues.len() == 5
+    assert issues[0].code == "TYPE_ERROR"
+    assert issues[1].code == "INPUT_CONTRACT_ERROR" && issues[1].message == "fact_id is duplicated within the compilation"
+    assert issues[2].code == "INPUT_CONTRACT_ERROR" && issues[2].message == "fact_id is duplicated within the compilation"
+    assert issues[3].code == "POLICY_VIOLATION"
+    assert issues[4].code == "DOCUMENT_SELECTION_ERROR"
+    assert mixed.source_assertions.len() == 1 && mixed.source_assertions[0].source_asserted == "likely"
+    assert lossless_text.compare(mixed.source_assertions[0].id, lossless_text.from_utf8("synthetic-veto-id")) is .Equal
+}
+
+test "identity is decoded Unicode codepoint not normalized or lossy text" {
+    let policy = policy_seed.validate(SEED, "synthetic seed")?
+    let scalar = r#"{"fact_id":"id-😀","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
+    let escaped = r#"{"fact_id":"id-\ud83d\ude00","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
+    let lone = r#"{"fact_id":"id-\ud800\n","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"}}"#
+    assert_duplicate_survivor(pipeline.compile(std.text.join([scalar, escaped, TA], "\n"), MODE, policy), 2u64)
+    assert_duplicate_survivor(pipeline.compile(std.text.join([lone, lone, TA], "\n"), MODE, policy), 2u64)
+    let a = r#"{"fact_id":"id-\u00f1","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"confirmed"}"#
+    let b = r#"{"fact_id":"id-n\u0303","field_id":"FC","raw_value":70,"provenance":{"source_kind":"monitor","source_ref":"synthetic-a"},"source_asserted_certainty":"candidate"}"#
+    let distinct = pipeline.compile(std.text.join([a, b, TA], "\n"), MODE, policy)
+    let .Compiled(text) = distinct.outcome else { assert false; return }
+    assert text == "FC: 70 [present] [monitor synthetic-a]\nTA: 118/77 [present] [monitor synthetic-b]\n"
+    assert distinct.source_assertions.len() == 3
+}
+
+test "unique evidence has literal bytes and repeated identity across compilations is independent" {
+    let policy = policy_seed.validate(SEED, "synthetic seed")?
+    for input in [std.text.join([FC,TA],"\n"), std.text.join([TA,FC],"\n"), std.text.join([FC,TA],"\n")] {
+        let result = pipeline.compile(input, MODE, policy)
+        let .Compiled(text) = result.outcome else { assert false; return }
+        assert text == "FC: 70 [present] [monitor synthetic-a]\nTA: 118/77 [present] [monitor synthetic-b]\n"
+        assert result.source_assertions.len() == 2
+        assert lossless_text.compare(result.source_assertions[0].id, lossless_text.from_utf8("synthetic-fc")) is .Equal
+        assert result.source_assertions[0].source_asserted == "confirmed"
+        assert result.source_assertions[1].source_asserted == "candidate"
+    }
+    let corroborated = r#"{"fact_id":"synthetic-second","field_id":"FC","raw_value":70.0,"provenance":{"source_kind":"lab","source_ref":"synthetic-c"}}"#
+    let ok = pipeline.compile(std.text.join([FC, corroborated, TA], "\n"),MODE,policy)
+    assert ok.outcome is .Compiled
+    let disagree = r#"{"fact_id":"synthetic-second","field_id":"FC","raw_value":91,"provenance":{"source_kind":"lab","source_ref":"synthetic-c"}}"#
+    let conflict = pipeline.compile(std.text.join([FC, disagree, TA], "\n"),MODE,policy)
+    let .Blocked(errors) = conflict.outcome else { assert false; return }
+    assert pipeline.exit_code(errors) == 5u8 && errors.len() == 2
+    assert errors[0].code == "SEMANTIC_AMBIGUITY_BLOCK" && errors[1].code == "SEMANTIC_AMBIGUITY_BLOCK"
+}
