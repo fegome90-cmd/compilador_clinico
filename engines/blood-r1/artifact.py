@@ -25,12 +25,12 @@ import tarfile
 from typing import Iterator
 
 HERE = Path(__file__).resolve().parent
-SOURCE_HEAD = "d85f272ac8199e68d6204557e0b4cbd59f2e86f3"
-SOURCE_TREE = "a3a5981c18edbfa55f2e9b8468e7e58345dab784"
-SOURCE_MANIFEST_SHA256 = "f6df0c33c802e5467b9aeabde6f8055110c79ee91ab40ec20448d68f101f8a17"
+SOURCE_HEAD = "8a41126b40da38d1414048fefa8cbe0987d4f9c2"
+SOURCE_TREE = "c01f07fbf20bbfa89ece88c04bf86085e7175c1f"
+SOURCE_MANIFEST_SHA256 = "0f0d2984f6f910e3ff5bccef72feea1eea992f0291cffde40cb83b317a4acb35"
 PYTHON_REFERENCE = "6bd3407724a76ffb30be891b9e6759911c769186"
 BLOOD_TOOLCHAIN_SHA256 = "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
-PROVEN_BINARY_SHA256 = "29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4"
+PROVEN_BINARY_SHA256 = "7083b698d7fd2a2f11dd3e1bf23ffbf46739fe79c33c6ee763129f9c93b75caa"
 BINARY = "clinical-compiler-blood"
 MANIFEST = "manifest.json"
 MAX_BINARY_BYTES = 64 * 1024 * 1024
@@ -93,7 +93,7 @@ def verify_sources() -> None:
         HERE / "source-manifest.json", MAX_MANIFEST_BYTES, "pinned source manifest"
     )
     if not hmac.compare_digest(sha256(manifest), SOURCE_MANIFEST_SHA256):
-        raise ArtifactError("pinned #31 integration source manifest differs")
+        raise ArtifactError("pinned #35 integration source manifest differs")
     entries = json.loads(manifest)["files"]
     names: set[str] = set()
     for entry in entries:
@@ -107,7 +107,7 @@ def verify_sources() -> None:
             raise ArtifactError("pinned source path is not canonical")
         raw = read_regular(path, MAX_PINNED_SOURCE_BYTES, "pinned source")
         if len(raw) != entry["bytes"] or sha256(raw) != entry["sha256"]:
-            raise ArtifactError("pinned #31 integration source bytes differ")
+            raise ArtifactError("pinned #35 integration source bytes differ")
     actual = {str(p.relative_to(HERE)) for p in (HERE / "native-r1-candidate").rglob("*.blood")}
     if actual != {n for n in names if n.endswith(".blood")}:
         raise ArtifactError("unexpected Blood source inventory")
@@ -129,7 +129,7 @@ def verify_elf(binary: bytes) -> None:
     ):
         raise ArtifactError("expected structurally bounded Linux x86_64 ELF")
     if not hmac.compare_digest(sha256(binary), PROVEN_BINARY_SHA256):
-        raise ArtifactError("binary differs from independently verified #31 SHA-256")
+        raise ArtifactError("binary differs from independently verified #35 SHA-256")
 
 
 def candidate_manifest(revision: str, binary: bytes) -> bytes:

@@ -1,0 +1,365 @@
+name: Blood R1 Unicode repr preactivation staging (experimental)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+env:
+  EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+  EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+  EVENT_BEFORE: "${{ github.event.before }}"
+  EVENT_AFTER: "${{ github.event.after }}"
+  PREVIOUS_HEAD: 205e75fee11e6142dc1209dc2e0320803419d17e
+  PREVIOUS_TREE: e7e377cd80bd451b6ca15488d4448eae2b888d50
+  BASE_MAIN: be29ea42e2496cb5908e6024d07fbe9f43998065
+  BASE_TREE: d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+  SOURCE_HEAD: "8a41126b40da38d1414048fefa8cbe0987d4f9c2"
+  SOURCE_TREE: c01f07fbf20bbfa89ece88c04bf86085e7175c1f
+  SOURCE_MANIFEST: "0f0d2984f6f910e3ff5bccef72feea1eea992f0291cffde40cb83b317a4acb35"
+  NATIVE_SOURCE_BLOB: a595db2c6e933deb4455bb99dc6ca01068f38b70
+  PROVEN_ELF: 7083b698d7fd2a2f11dd3e1bf23ffbf46739fe79c33c6ee763129f9c93b75caa
+  PROVEN_ELF_BYTES: "612768"
+  QUALIFICATION_RUN: "52016801743"
+  QUALIFICATION_RECEIPT: d8a8efdc412ac2fbce93f7bc30fadc477842866ff4dcb5ebb6834164bf77711d
+  QUALIFIED_CORPUS_BINDING: 437a02a6302388a1a564cd539af0d78e013db9dbc68b8fd522800524ae32ba42
+
+jobs:
+  stage:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-historical-regression-gate' && github.event.pull_request.draft == true && github.event.action == 'synchronize' && github.event.number == 35 && github.event.before == '205e75fee11e6142dc1209dc2e0320803419d17e' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11.16", "3.12.14"]
+    env:
+      PYTHON_VERSION: "${{ matrix.python }}"
+    steps:
+      - name: Checkout exact trusted experimental head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify source object, two commits and qualification-bound provenance
+        id: scope
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_BASE" = "$BASE_MAIN"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EVENT_BEFORE" = "$PREVIOUS_HEAD"
+          test "$EVENT_AFTER" = "$EXPECTED_HEAD"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $SOURCE_HEAD"
+          test "$(git rev-list --parents -n 1 "$SOURCE_HEAD")" = "$SOURCE_HEAD $PREVIOUS_HEAD"
+          test "$(git rev-parse "$SOURCE_HEAD^{tree}")" = "$SOURCE_TREE"
+          test "$(git rev-parse "$PREVIOUS_HEAD^{tree}")" = "$PREVIOUS_TREE"
+          test "$(git rev-parse "$BASE_MAIN^{tree}")" = "$BASE_TREE"
+          test "$(git rev-parse "$SOURCE_HEAD:engines/blood-r1/native-r1-candidate/conformance.blood")" = "$NATIVE_SOURCE_BLOB"
+          git diff --quiet --no-renames "$SOURCE_HEAD" HEAD -- engines/blood-r1/native-r1-candidate
+          git diff --quiet --no-renames "$BASE_MAIN" HEAD -- src tests uv.lock pyproject.toml
+          git diff --check "$PREVIOUS_HEAD" HEAD
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,subprocess,sys
+          from pathlib import Path
+          e=os.environ
+          def changed(a,b):
+              return subprocess.check_output(["git","diff","--no-renames","--name-status",a,b],text=True).splitlines()
+          assert changed(e["PREVIOUS_HEAD"],e["SOURCE_HEAD"])==["M\tengines/blood-r1/native-r1-candidate/conformance.blood"]
+          expected={"M\tengines/blood-r1/artifact.py","M\tengines/blood-r1/source-manifest.json",
+                    "M\tengines/blood-r1/test_artifact.py","M\tengines/blood-r1/pilot_closure.py",
+                    "M\tengines/blood-r1/README.md","A\t.github/workflows/blood-r1-unicode-staging.yml"}
+          changes=changed(e["SOURCE_HEAD"],"HEAD")
+          assert len(changes)==len(expected) and set(changes)==expected
+          sys.path.insert(0,"engines/blood-r1")
+          import artifact
+          assert artifact.SOURCE_HEAD==e["SOURCE_HEAD"] and artifact.SOURCE_TREE==e["SOURCE_TREE"]
+          assert artifact.SOURCE_MANIFEST_SHA256==e["SOURCE_MANIFEST"] and artifact.PROVEN_BINARY_SHA256==e["PROVEN_ELF"]
+          raw=Path("engines/blood-r1/source-manifest.json").read_bytes()
+          assert hashlib.sha256(raw).hexdigest()==e["SOURCE_MANIFEST"]
+          m=json.loads(raw)
+          assert m["reviewed_source_commit"]==e["SOURCE_HEAD"]
+          assert m["reviewed_experimental_binary_sha256"]==e["PROVEN_ELF"]
+          assert m["reviewed_experimental_receipt_sha256"]==e["QUALIFICATION_RECEIPT"]
+          assert m["status"]=="EXPERIMENTAL_NOT_VALIDATED" and m["identity_policy"]=="strict-A"
+          assert hashlib.sha256(Path("engines/blood-r1/pilot_closure.py").read_bytes()).hexdigest()==e["QUALIFIED_CORPUS_BINDING"]
+          artifact.verify_sources()
+          PY
+          W=$(mktemp -d "$RUNNER_TEMP/blood-unicode-stage.XXXXXXXX")
+          mkdir -m 700 "$W/source" "$W/cache" "$W/pack" "$W/pack-again" "$W/staging" "$W/logs" "$W/public"
+          git archive "$SOURCE_HEAD" engines/blood-r1/native-r1-candidate | tar -x -C "$W/source"
+          echo "STAGE_WORK=$W" >> "$GITHUB_ENV"
+
+      - name: Set up exact previously qualified interpreter
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "${{ matrix.python }}"
+          enable-cache: false
+
+      - name: Pinned toolchain used by prior qualification
+        id: setup
+        run: |
+          set -euo pipefail
+          uv python install "$PYTHON_VERSION"
+          PYTHON_BIN=$(uv python find --managed-python "$PYTHON_VERSION")
+          "$PYTHON_BIN" -c 'import os,sys; assert ".".join(map(str,sys.version_info[:3]))==os.environ["PYTHON_VERSION"]'
+          CLANG_BIN=$(command -v clang-18)
+          printf 'PYTHON_BIN=%s\nBLOOD_CC=%s\n' "$PYTHON_BIN" "$CLANG_BIN" >> "$GITHUB_ENV"
+          cd "$STAGE_WORK"
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Independently rebuild, verify exact binary, stage privately and run 14 synthetic cases
+        id: staging
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" -I -B - <<'PY'
+          import hashlib,json,os,re,stat,subprocess,sys
+          from pathlib import Path
+          e=os.environ; w=Path(e["STAGE_WORK"]); repo=Path(e["GITHUB_WORKSPACE"])
+          engine=repo/"engines/blood-r1"
+          sys.path.insert(0,str(engine))
+          import artifact
+          names=("structural","rebuild","pack_verify_stage","python_lock","explicit_smoke","closure")
+          stages={n:{"status":"NOT_RUN"} for n in names}
+          current="structural"; actual=None; archive=None
+          verdict="FAIL_SCOPED_STAGING"
+          def info(path):
+              return {"bytes":path.stat().st_size,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+          def run(name,args,cwd=repo,env=None,limit=180):
+              global current
+              current=name
+              stdout=w/"logs"/(name+".out"); stderr=w/"logs"/(name+".err")
+              with stdout.open("xb") as o,stderr.open("xb") as f:
+                  try:r=subprocess.run(args,cwd=cwd,env=env,stdout=o,stderr=f,timeout=limit,check=False)
+                  except subprocess.TimeoutExpired:
+                      stages[name]={"status":"TIMEOUT","stdout":info(stdout),"stderr":info(stderr)}
+                      raise
+              stages[name]={"status":"PENDING_VALIDATION","exit":r.returncode,"stdout":info(stdout),"stderr":info(stderr)}
+              if r.returncode!=0:
+                  stages[name]["status"]="FAIL_COMMAND"
+                  raise RuntimeError("staging command failed")
+              return stdout,stderr
+          def passed(name,**x):stages[name].update(status="PASS",**x)
+          try:
+              out,err=run("structural",[e["PYTHON_BIN"],"-B","-m","unittest","-v","test_artifact"],cwd=engine)
+              logs=out.read_bytes()+b"\n"+err.read_bytes()
+              assert len(logs)<=256*1024
+              assert len(re.findall(rb"(?m)^Ran 15 tests? in [0-9.]+s$",logs))==1
+              assert len(re.findall(rb"(?m)^OK$",logs))==1
+              passed("structural",cases=15)
+              src=w/"source/engines/blood-r1/native-r1-candidate"
+              # Verify each archived Blood blob against the current manifest before build.
+              m=json.loads((engine/"source-manifest.json").read_bytes())
+              expected={x["path"].split("/",1)[1]:(x["sha256"],x["bytes"]) for x in m["files"] if x["path"].startswith("native-r1-candidate/")}
+              def assert_source():
+                  actual_files={str(p.relative_to(src)):(info(p)["sha256"],p.stat().st_size) for p in src.rglob("*.blood")}
+                  assert actual_files==expected and len(actual_files)==19
+              current="rebuild"
+              assert_source()
+              executable=w/"clinical-r1-blood"
+              run("rebuild",["blood","build","-o",str(executable)],cwd=src,
+                  env={**e,"BLOOD_CACHE_DIR":str(w/"cache")})
+              actual=info(executable)
+              assert actual=={"bytes":int(e["PROVEN_ELF_BYTES"]),"sha256":e["PROVEN_ELF"]}
+              assert os.access(executable,os.X_OK)
+              artifact.verify_elf(executable.read_bytes())
+              assert_source()
+              passed("rebuild")
+              current="pack_verify_stage"
+              # Use the same unchanged production artifact guard/API; no pin override.
+              primary=artifact.pack(executable,e["EXPECTED_HEAD"],w/"pack")
+              second=artifact.pack(executable,e["EXPECTED_HEAD"],w/"pack-again")
+              t=Path(primary["archive"]); t2=Path(second["archive"])
+              assert t.read_bytes()==t2.read_bytes() and primary["archive_sha256"]==second["archive_sha256"]
+              digest=primary["archive_sha256"]
+              verified=artifact.verify_archive(t,digest,e["EXPECTED_HEAD"])
+              staged=artifact.stage(t,digest,e["EXPECTED_HEAD"],w/"staging")
+              for k in ("integration_commit","archive_sha256","archive_bytes","manifest_sha256","binary_sha256","clinical_approved"):
+                  assert primary[k]==second[k]==staged[k]
+              assert primary["integration_commit"]==e["EXPECTED_HEAD"] and primary["clinical_approved"] is False
+              assert staged["status"]=="PREPARED_PRIVATE_STAGING_NOT_EXECUTED"
+              native=Path(staged["staged_executable"]); manifest=native.parent/artifact.MANIFEST
+              assert native.read_bytes()==verified.binary==executable.read_bytes()
+              assert manifest.read_bytes()==verified.manifest
+              assert stat.S_IMODE(native.stat().st_mode)==0o500 and stat.S_IMODE(manifest.stat().st_mode)==0o400 and stat.S_IMODE(native.parent.stat().st_mode)==0o700
+              assert verified.archive_sha256==digest and verified.archive_bytes==primary["archive_bytes"]
+              assert artifact.sha256(verified.binary)==e["PROVEN_ELF"] and artifact.sha256(verified.manifest)==primary["manifest_sha256"]
+              archive={"archive_sha256":digest,"archive_bytes":verified.archive_bytes,
+                       "manifest_sha256":primary["manifest_sha256"],"literal_local_pack_cmp":True,
+                       "staged_readback_exact":True}
+              passed("pack_verify_stage")
+              run("python_lock",["uv","sync","--locked","--python",e["PYTHON_BIN"]])
+              passed("python_lock")
+              out,_=run("explicit_smoke",[e["PYTHON_BIN"],"-B",str(engine/"staging_smoke.py"),"--candidate",str(native),
+                                         "--python-official",str(repo/".venv/bin/clinical-compiler")])
+              assert 0<out.stat().st_size<=256*1024
+              smoke=json.loads(out.read_bytes())
+              assert smoke["status"]=="PASS_SCOPED_STAGING_NOT_CLINICAL" and len(smoke["cases"])==14
+              passed("explicit_smoke",cases=14)
+              current="closure"
+              assert info(executable)==actual==info(native)
+              assert artifact.sha256(manifest.read_bytes())==archive["manifest_sha256"]
+              artifact.verify_sources();assert_source()
+              assert subprocess.run(["git","diff","--quiet"],cwd=repo,check=False).returncode==0
+              passed("closure")
+              assert all(x["status"]=="PASS" for x in stages.values())
+              verdict="PASS_SCOPED_SYNTHETIC_STAGING_NOT_CLINICAL"
+          except Exception:
+              if stages[current]["status"] not in ("TIMEOUT","FAIL_COMMAND"):
+                  stages[current]["status"]="FAIL_VALIDATION"
+          finally:
+              receipt={"schema":"blood-r1-unicode-staging-receipt-v1","repo":e["GITHUB_REPOSITORY"],
+                  "run_id":e["GITHUB_RUN_ID"],"run_attempt":1,"python_version":e["PYTHON_VERSION"],
+                  "integration_commit":e["EXPECTED_HEAD"],
+                  "integration_tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+                  "base_commit":e["BASE_MAIN"],"previous_head":e["PREVIOUS_HEAD"],
+                  "reviewed_source_commit":e["SOURCE_HEAD"],"reviewed_source_tree":e["SOURCE_TREE"],
+                  "source_manifest_sha256":e["SOURCE_MANIFEST"],"qualification_run":e["QUALIFICATION_RUN"],
+                  "qualification_receipt_sha256":e["QUALIFICATION_RECEIPT"],
+                  "actual_elf":actual,"archive":archive,"stages":stages,"status":verdict,
+                  "prior_behavior_qualification_reused":True,"clinical_approved":False,
+                  "coverage_measured":False,"promotion_eligible":False}
+              assert e["GITHUB_RUN_ATTEMPT"]=="1" and e["GITHUB_RUN_ID"].isdigit()
+              raw=(json.dumps(receipt,sort_keys=True,indent=2)+"\n").encode()
+              assert len(raw)<=16384
+              with (w/"public/receipt.json").open("xb") as f:f.write(raw)
+          PY
+
+      - name: Ensure one bounded receipt, including setup failure
+        id: receipt
+        if: ${{ always() && steps.scope.outcome == 'success' }}
+        env:
+          SETUP_OUTCOME: "${{ steps.setup.outcome }}"
+          STAGING_OUTCOME: "${{ steps.staging.outcome }}"
+        run: |
+          set -euo pipefail
+          if test ! -s "$STAGE_WORK/public/receipt.json"; then
+            python3 -B - <<'PY'
+          import json,os
+          from pathlib import Path
+          e=os.environ
+          outcomes={"setup":e["SETUP_OUTCOME"],"staging":e["STAGING_OUTCOME"]}
+          assert all(x in ("success","failure","cancelled","skipped") for x in outcomes.values())
+          r={"schema":"blood-r1-unicode-staging-receipt-v1","repo":e["GITHUB_REPOSITORY"],
+             "run_id":e["GITHUB_RUN_ID"],"run_attempt":1,"python_version":e["PYTHON_VERSION"],
+             "integration_commit":e["EXPECTED_HEAD"],"reviewed_source_commit":e["SOURCE_HEAD"],
+             "reviewed_source_tree":e["SOURCE_TREE"],"source_manifest_sha256":e["SOURCE_MANIFEST"],
+             "qualification_receipt_sha256":e["QUALIFICATION_RECEIPT"],"status":"FAIL_NO_STAGING_RECEIPT",
+             "outcomes":outcomes,"clinical_approved":False,"promotion_eligible":False}
+          with (Path(e["STAGE_WORK"])/"public/receipt.json").open("x") as f:json.dump(r,f,sort_keys=True)
+          PY
+          fi
+          test "$(stat -c %s "$STAGE_WORK/public/receipt.json")" -le 16384
+
+      - name: Retain bounded receipt JSON only
+        if: ${{ always() && steps.receipt.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-unicode-staging-python-${{ matrix.python }}
+          path: ${{ env.STAGE_WORK }}/public/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Preserve actual failure status and no promotion
+        if: ${{ always() && steps.scope.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -B -c 'import json,os,sys; from pathlib import Path; r=json.loads((Path(os.environ["STAGE_WORK"])/"public/receipt.json").read_bytes()); sys.exit(0 if r["status"]=="PASS_SCOPED_SYNTHETIC_STAGING_NOT_CLINICAL" and set(r["stages"])==set("structural rebuild pack_verify_stage python_lock explicit_smoke closure".split()) and all(x["status"]=="PASS" for x in r["stages"].values()) and r["clinical_approved"] is False and r["promotion_eligible"] is False else 1)' || { echo "::error::Experimental staging failed; do not promote."; exit 1; }
+
+  compare:
+    needs: stage
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-historical-regression-gate' && github.event.pull_request.draft == true && github.event.action == 'synchronize' && github.event.number == 35 && github.event.before == '205e75fee11e6142dc1209dc2e0320803419d17e' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 && needs.stage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout same exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download only two current-run receipts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: blood-r1-unicode-staging-python-*
+          path: ${{ runner.temp }}/unicode-staging-receipts
+          merge-multiple: false
+
+      - name: Compare both run-bound source, binary, archive and manifest receipts
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import json,os,re,stat,subprocess,sys
+          from pathlib import Path
+          e=os.environ
+          assert e["GITHUB_RUN_ATTEMPT"]=="1" and e["GITHUB_RUN_ID"].isdigit()
+          assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==e["EXPECTED_HEAD"]
+          assert subprocess.check_output(["git","rev-parse",e["SOURCE_HEAD"]+"^{tree}"],text=True).strip()==e["SOURCE_TREE"]
+          sys.path.insert(0,"engines/blood-r1")
+          import artifact
+          artifact.verify_sources()
+          assert artifact.SOURCE_HEAD==e["SOURCE_HEAD"] and artifact.SOURCE_TREE==e["SOURCE_TREE"]
+          assert artifact.SOURCE_MANIFEST_SHA256==e["SOURCE_MANIFEST"] and artifact.PROVEN_BINARY_SHA256==e["PROVEN_ELF"]
+          root=Path(e["RUNNER_TEMP"])/"unicode-staging-receipts"
+          versions=("3.11.16","3.12.14")
+          assert {p.name for p in root.iterdir()}=={"blood-r1-unicode-staging-python-"+v for v in versions}
+          def unique(pairs):
+              d={}
+              for k,v in pairs:
+                  assert k not in d
+                  d[k]=v
+              return d
+          def bad_constant(x):raise ValueError("invalid receipt constant")
+          def digest(x):return type(x) is str and re.fullmatch("[0-9a-f]{64}",x) is not None
+          def metadata(x):
+              assert set(x)=={"bytes","sha256"} and type(x["bytes"]) is int and 0<=x["bytes"]<=128*1024*1024 and digest(x["sha256"])
+          fixed={"schema":"blood-r1-unicode-staging-receipt-v1","repo":e["GITHUB_REPOSITORY"],
+                 "run_id":e["GITHUB_RUN_ID"],"run_attempt":1,"integration_commit":e["EXPECTED_HEAD"],
+                 "integration_tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+                 "base_commit":e["BASE_MAIN"],"previous_head":e["PREVIOUS_HEAD"],
+                 "reviewed_source_commit":e["SOURCE_HEAD"],"reviewed_source_tree":e["SOURCE_TREE"],
+                 "source_manifest_sha256":e["SOURCE_MANIFEST"],"qualification_run":e["QUALIFICATION_RUN"],
+                 "qualification_receipt_sha256":e["QUALIFICATION_RECEIPT"],"prior_behavior_qualification_reused":True,
+                 "clinical_approved":False,"coverage_measured":False,"promotion_eligible":False,
+                 "status":"PASS_SCOPED_SYNTHETIC_STAGING_NOT_CLINICAL"}
+          got=[]
+          for v in versions:
+              p=root/("blood-r1-unicode-staging-python-"+v)
+              assert p.is_dir() and not p.is_symlink() and {x.name for x in p.iterdir()}=={"receipt.json"}
+              f=p/"receipt.json";st=f.lstat()
+              assert stat.S_ISREG(st.st_mode) and 0<st.st_size<=16384
+              r=json.loads(f.read_bytes(),object_pairs_hook=unique,parse_constant=bad_constant)
+              expected={**fixed,"python_version":v}
+              assert set(r)==set(expected)|{"actual_elf","archive","stages"}
+              assert all(type(r[k]) is type(x) and r[k]==x for k,x in expected.items())
+              assert r["actual_elf"]=={"bytes":int(e["PROVEN_ELF_BYTES"]),"sha256":e["PROVEN_ELF"]}
+              a=r["archive"];assert set(a)=={"archive_sha256","archive_bytes","manifest_sha256","literal_local_pack_cmp","staged_readback_exact"}
+              assert digest(a["archive_sha256"]) and digest(a["manifest_sha256"])
+              assert type(a["archive_bytes"]) is int and 0<a["archive_bytes"]<=artifact.MAX_ARCHIVE_BYTES
+              assert a["literal_local_pack_cmp"] is True and a["staged_readback_exact"] is True
+              s=r["stages"];assert set(s)==set("structural rebuild pack_verify_stage python_lock explicit_smoke closure".split())
+              for name,x in s.items():
+                  assert x["status"]=="PASS"
+                  if name in ("pack_verify_stage","closure"):
+                      assert set(x)=={"status"}
+                  else:
+                      keys={"status","exit","stdout","stderr"}
+                      if name in ("structural","explicit_smoke"):keys.add("cases")
+                      assert set(x)==keys and type(x["exit"]) is int and x["exit"]==0
+                      metadata(x["stdout"]);metadata(x["stderr"])
+              assert s["structural"]["cases"]==15 and s["explicit_smoke"]["cases"]==14
+              got.append((r["actual_elf"],a))
+          assert got[0]==got[1],"independent staging receipts differ"
+          print("PASS: two independent staging receipts agree; exact local canonical packing and readback verified. Not clinical approval.")
+          PY

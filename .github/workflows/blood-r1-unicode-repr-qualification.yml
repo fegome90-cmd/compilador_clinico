@@ -1,0 +1,545 @@
+name: Blood R1 Unicode repr source qualification (experimental)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: ${{ github.repository == 'fegome90-cmd/compilador_clinico' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'experiment/blood-r1-historical-regression-gate' && github.event.pull_request.draft == true && github.event.action == 'synchronize' && github.event.number == 35 && github.event.before == 'ac979b57183e8b6721b9961a0307b6dd0a620856' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha == 'be29ea42e2496cb5908e6024d07fbe9f43998065' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_HEAD: "${{ github.event.pull_request.head.sha }}"
+      EXPECTED_BASE: "${{ github.event.pull_request.base.sha }}"
+      EVENT_BEFORE: "${{ github.event.before }}"
+      EVENT_AFTER: "${{ github.event.after }}"
+      PREVIOUS_HEAD: ac979b57183e8b6721b9961a0307b6dd0a620856
+      PREVIOUS_TREE: 6e68150cb3557ad7b82d2c5767c1fe3340bd4ab7
+      ORIGINAL_HISTORY_HEAD: c515cacaf006f1d5034c6b7b7d61f3d6a105068c
+      BASE_MAIN: be29ea42e2496cb5908e6024d07fbe9f43998065
+      BASE_TREE: d9c03c356053850bfb7fdb27360c1b7bb4ec4a79
+      ORIGINAL_ORACLE: d46de752c3227d4aaa6c6a09c53c9d614f8822a2
+      HARDENED_ORACLE: 36bb1df7096f2e68c3446c0943142d3d2fe90f1f
+      PRE_IDENTITY: a0553bece28b0191b1d07253dc53e33edd8b7f06
+      PYTHON_A_PROOF: 4ff910bd715a8160b2bda902a986f7aca664c4a4
+      STRICT_A_ORACLE: 6bd3407724a76ffb30be891b9e6759911c769186
+      CORPUS_BLOB: 672b2f072fd54689162aeb93f41eb2eb9d750099
+      OLD_MANIFEST: f6df0c33c802e5467b9aeabde6f8055110c79ee91ab40ec20448d68f101f8a17
+      OLD_ELF: 29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4
+      GENERATED_MODULE: d49e5aacdbb96fd890b2394b54061c0b599e3ee21ab92721ccdccfd3677cc6ce
+      MICROFIX_TREE: ba17b99447702ef52ffc98c3874cf8f5bb439451
+      MICROFIX_PATCH_SHA: 903d2ce3e4d017cb6ecf6f155f9ad7d6c48102dcc2eb1eb14e4e0a7e0f743f2b
+      ORIGINAL_SOURCE_SHA: c3bdf1f1405cda6cc6c1a9f4408af09d198e5ef412fba0fce57c41d2e9839f59
+      ORIGINAL_SOURCE_BLOB: 48b35834cd676e8647a0920977c6d6565d8ff1bd
+      PATCHED_SOURCE_SHA: d65b419816ff767550b984aed4a34b42dff39d687f2f3b2f150b7f1f7d59b94b
+      PATCHED_SOURCE_BLOB: a595db2c6e933deb4455bb99dc6ca01068f38b70
+    steps:
+      - name: Checkout exact qualification draft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify exact scope and unchanged canonical pins; prepare scratch only
+        id: scope
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_BASE" = "$BASE_MAIN"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EVENT_BEFORE" = "$PREVIOUS_HEAD"
+          test "$EVENT_AFTER" = "$EXPECTED_HEAD"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $PREVIOUS_HEAD"
+          test "$(git rev-list --parents -n 1 "$PREVIOUS_HEAD")" = "$PREVIOUS_HEAD $ORIGINAL_HISTORY_HEAD"
+          test "$(git rev-list --parents -n 1 "$ORIGINAL_HISTORY_HEAD")" = "$ORIGINAL_HISTORY_HEAD $BASE_MAIN"
+          test "$(git rev-parse "$PREVIOUS_HEAD^{tree}")" = "$PREVIOUS_TREE"
+          test "$(git rev-parse "$BASE_MAIN^{tree}")" = "$BASE_TREE"
+          test "$(git rev-parse HEAD:engines/blood-r1/pilot_closure.py)" = "$CORPUS_BLOB"
+          git diff --check "$PREVIOUS_HEAD" HEAD
+          python3 -B - <<'PY'
+          import os,subprocess,sys
+          paths=subprocess.check_output(["git","diff","--no-renames","--name-status",os.environ["PREVIOUS_HEAD"],"HEAD"],text=True).splitlines()
+          assert paths==["A\t.github/workflows/blood-r1-unicode-repr-qualification.yml"]
+          sys.path.insert(0,"engines/blood-r1")
+          import artifact
+          assert artifact.SOURCE_MANIFEST_SHA256==os.environ["OLD_MANIFEST"]
+          assert artifact.PROVEN_BINARY_SHA256==os.environ["OLD_ELF"]
+          artifact.verify_sources()
+          PY
+          git diff --quiet --no-renames "$HARDENED_ORACLE" "$PRE_IDENTITY" -- src
+          git diff --quiet --no-renames "$PYTHON_A_PROOF" "$STRICT_A_ORACLE" -- src tests
+          git diff --quiet --no-renames "$STRICT_A_ORACLE" "$BASE_MAIN" -- src
+          W=$(mktemp -d "$RUNNER_TEMP/blood-unicode-qual.XXXXXXXX")
+          mkdir -m 700 "$W/source" "$W/tests" "$W/build-cache" "$W/focal-cache" "$W/suite-cache" "$W/oracle-original" "$W/oracle-hardened" "$W/oracle-pre-identity" "$W/oracle-strict-a" "$W/oracle-current" "$W/corpus" "$W/logs" "$W/reports" "$W/public"
+          git archive "$BASE_MAIN" engines/blood-r1 | tar -x -C "$W/source"
+          git archive "$ORIGINAL_ORACLE" src | tar -x -C "$W/oracle-original"
+          git archive "$HARDENED_ORACLE" src | tar -x -C "$W/oracle-hardened"
+          git archive "$PRE_IDENTITY" src | tar -x -C "$W/oracle-pre-identity"
+          git archive "$STRICT_A_ORACLE" src | tar -x -C "$W/oracle-strict-a"
+          git archive "$BASE_MAIN" src | tar -x -C "$W/oracle-current"
+          echo "QUAL_WORK=$W" >> "$GITHUB_ENV"
+
+      - name: Set up pinned interpreters from PR 34
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.7"
+          python-version: "3.12.14"
+          enable-cache: false
+
+      - name: Install exact Python and Blood toolchain as in PR 34
+        id: setup
+        run: |
+          set -euo pipefail
+          uv python install 3.11.16 3.12.14
+          PY311=$(uv python find --managed-python 3.11.16)
+          PY312=$(uv python find --managed-python 3.12.14)
+          "$PY311" -c 'import sys; assert sys.version_info[:3]==(3,11,16)'
+          "$PY312" -c 'import sys; assert sys.version_info[:3]==(3,12,14)'
+          CLANG_BIN=$(command -v clang-18)
+          printf 'PY311=%s\nPY312=%s\nBLOOD_CC=%s\n' "$PY311" "$PY312" "$CLANG_BIN" >> "$GITHUB_ENV"
+          cd "$QUAL_WORK"
+          curl -fsSL --retry 1 --connect-timeout 20 --max-time 240 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood-r1.tgz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-r1.tgz" | sha256sum -c
+          mkdir blood-r1-tools
+          tar xzf blood-r1.tgz -C blood-r1-tools
+          echo "$PWD/blood-r1-tools" >> "$GITHUB_PATH"
+
+      - name: Qualify the independently reviewed microfix in scratch, never stage
+        id: qualification
+        run: |
+          set -euo pipefail
+          "$PY312" -I -B - <<'PY'
+          from pathlib import Path
+          import collections,hashlib,json,os,re,shutil,subprocess,sys
+          # Pinned v2 sanitizer reused below with expected selection count as input.
+          def summarize(log, source, returncode, truncated, expected_total):
+              # Matches the pinned upstream k2_render_text/k2_text_observation
+              # and diagnostic renderer formats. Only closed categories and
+              # bounded line numbers/counters survive; unknown text is discarded.
+              lines=source.splitlines()
+              decl={m[1]:i for i,line in enumerate(lines,1)
+                    if (m:=re.fullmatch(r'test "historical #13 ([a-z0-9-]+)" \{',line))}
+              assert len(decl)==237
+              ansi=re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+              stages=r"parse|resolve|check|access|lower|codegen|emit|link|bind|build|load|sig|contract|expand|solve"
+              phase=re.compile(r"\[("+stages+r")\]\s+(?:rejected|unsupported|failed|error)\b|\b("+stages+r")\[[a-z][a-z0-9_]*\]")
+              pos=re.compile(r"(?:^|[/ \t>])historical_linter_regressions\.blood:(\d{1,5}):(\d{1,4})\b")
+              summary=re.compile(r"^(?:ok )?(?:listed=(\d+) )?picked=(\d+) executed=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+) refused=(\d+)(?: cached=(\d+))?$")
+              named=re.compile(r"^historical_linter_regressions\.historical #13 ([a-z0-9-]+) \(depth \d+, [A-Za-z]+\) ")
+              refused=re.compile(r"^refused historical_linter_regressions\.historical #13 ([a-z0-9-]+):")
+              stop=re.compile(r"^  (fail|timeout|crash|gap|drift) cases=\d+\b")
+              phases=collections.Counter()
+              stops=collections.Counter()
+              source_lines=set()
+              case_lines=set()
+              summaries=[]
+              summary_ok=False
+              current=None
+              refusal_rows=0
+              for raw in log.splitlines():
+                  line=ansi.sub("",raw)
+                  for m in phase.finditer(line):phases[m[1] or m[2]]+=1
+                  for m in pos.finditer(line):
+                      n,c=int(m[1]),int(m[2])
+                      if 1<=n<=len(lines) and 1<=c<=len(lines[n-1].encode('utf-8'))+1:
+                          source_lines.add(n)
+                  m=summary.fullmatch(line)
+                  if m:
+                      vals=[int(x or "0") for x in m.groups()]
+                      if all(0<=n<=100000 for n in vals):
+                          summary_ok=line.startswith("ok ")
+                          summaries.append(dict(zip(("listed","picked","executed","passed","failed","skipped","refused","cached"),vals)))
+                  if line and not line.startswith((" ","\t")):
+                      m=named.match(line);current=decl.get(m[1]) if m else None
+                  m=stop.match(line)
+                  if m:
+                      stops[m[1]]+=1
+                      if current is not None:case_lines.add(current)
+                  if line.startswith("refused "):
+                      refusal_rows+=1
+                      m=refused.match(line)
+                      if m and m[1] in decl:case_lines.add(decl[m[1]])
+              counts=summaries[0] if len(summaries)==1 and not truncated else None
+              passed=(returncode==0 and summary_ok and not phases and not stops and not refusal_rows and counts==dict(listed=0,picked=expected_total,executed=expected_total,passed=expected_total,failed=0,skipped=0,refused=0,cached=0))
+              if passed: verdict="PASS_SCOPED_SOURCE_ONLY"
+              elif phases: verdict="COMPILER_DIAGNOSTIC_OBSERVED"
+              elif stops or (counts and counts["failed"]): verdict="TEST_FAILURE_OBSERVED"
+              elif refusal_rows or (counts and counts["refused"]): verdict="REFUSAL_OBSERVED"
+              elif returncode==0: verdict="SUMMARY_MISMATCH"
+              else: verdict="UNCLASSIFIED_NONZERO"
+              return {
+                  "verdict":verdict,"source_only_pass":passed,"native_exit":returncode,
+                  "summary_matches":len(summaries),"summary":counts,
+                  "compiler_phase_counts":dict(phases),"test_stop_counts":dict(stops),
+                  "refusal_rows":refusal_rows,"source_line_count":len(source_lines),
+                  "source_lines":sorted(source_lines)[:32],"case_declaration_line_count":len(case_lines),
+                  "case_declaration_lines":sorted(case_lines)[:32],"parse_truncated":truncated,
+              }
+          E=os.environ
+          W=Path(E["QUAL_WORK"])
+          REPO=Path(E["GITHUB_WORKSPACE"])
+          ENGINE=REPO/"engines/blood-r1"
+          BASE=E["BASE_MAIN"]
+          PATCHED=W/"source/engines/blood-r1"
+          SRC=PATCHED/"native-r1-candidate"
+          TESTSRC=W/"tests/engines/blood-r1/native-r1-candidate"
+          CONFORMANCE="native-r1-candidate/conformance.blood"
+          OLD=E["OLD_MANIFEST"]
+          OLD_ELF=E["OLD_ELF"]
+          PY={"3.11.16":E["PY311"],"3.12.14":E["PY312"]}
+          PUBLIC=W/"public/receipt.json"
+          names=("source_delta","old_source_guard","check","lint","build","old_elf_guard",
+                 "linkage","historical_cli","focal_u31350","source_suite","portable_311",
+                 "strict_a_311","portable_312","strict_a_312","publication","help","closure")
+          stages={name:{"status":"NOT_RUN"} for name in names}
+          current="source_delta"
+          candidate=None
+          historical_binding_sha=None
+          native_focal=None
+          native_suite=None
+          counts={}
+          def sha(raw): return hashlib.sha256(raw).hexdigest()
+          def blob(raw): return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+          def file_sha(path):
+              h=hashlib.sha256()
+              with path.open("rb") as f:
+                  for x in iter(lambda:f.read(65536),b""):h.update(x)
+              return h.hexdigest()
+          def info(path):
+              return {"sha256":file_sha(path),"bytes":path.stat().st_size}
+          def pass_stage(name,**extra):
+              stages[name].update(status="PASS",**extra)
+          def compiler_failure(stdout,stderr):
+              # The same closed stage enum as the independently reviewed diagnostic.
+              # Scope positions to the one changed source file and bounded line counts.
+              known=r"parse|resolve|check|access|lower|codegen|emit|link|bind|build|load|sig|contract|expand|solve"
+              phases=re.compile(r"\[("+known+r")\]\s+(?:rejected|unsupported|failed|error)\b|\b("+known+r")\[[a-z][a-z0-9_]*\]")
+              positions=re.compile(r"(?:^|[/ \t>])conformance\.blood:(\d{1,5}):\d{1,4}\b")
+              counts=collections.Counter()
+              lines=set()
+              truncated=False
+              for p in (stdout,stderr):
+                  cap=2*1024*1024
+                  with p.open("rb") as f:
+                      if p.stat().st_size<=cap: raw=f.read(cap)
+                      else:
+                          first=f.read(cap//2);f.seek(-cap//2,2);raw=first+b"\n"+f.read(cap//2)
+                          truncated=True
+                  for line in raw.decode("utf-8",errors="replace").splitlines():
+                      line=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",line)
+                      for m in phases.finditer(line): counts[m[1] or m[2]]+=1
+                      for m in positions.finditer(line):
+                          n=int(m[1])
+                          if 1<=n<=len((PATCHED/CONFORMANCE).read_text().splitlines()):lines.add(n)
+              return {"compiler_phase_counts":dict(counts),"conformance_source_lines":sorted(lines)[:32],
+                      "conformance_source_line_count":len(lines),"parse_truncated":truncated}
+          def command(name,args,cwd=REPO,env=None,allow_fail=False,limit=300,merged=False):
+              global current
+              current=name
+              stdout=W/"logs"/(name+".out")
+              stderr=W/"logs"/(name+".err")
+              with stdout.open("xb") as o,stderr.open("xb") as e:
+                  try:
+                      r=subprocess.run(args,cwd=cwd,env=env,stdout=o,stderr=subprocess.STDOUT if merged else e,timeout=limit,check=False)
+                  except subprocess.TimeoutExpired:
+                      stages[name]={"status":"TIMEOUT","stdout":info(stdout),"stderr":info(stderr)}
+                      raise RuntimeError("bounded stage timeout")
+              stages[name]={"status":"PENDING_VALIDATION","exit":r.returncode,"stdout":info(stdout),"stderr":info(stderr)}
+              if r.returncode!=0 and not allow_fail:
+                  stages[name]["status"]="FAIL_COMMAND"
+                  stages[name]["diagnostic"]=compiler_failure(stdout,stderr)
+                  raise RuntimeError("qualification command failed")
+              return r.returncode,stdout,stderr
+          def report(path):
+              assert path.is_file() and 0<path.stat().st_size<=128*1024*1024
+              return json.loads(path.read_bytes())
+          def verify_patch_source(root):
+              # All exact original source-manifest files except one reviewed digest.
+              manifest=(root/"source-manifest.json").read_bytes()
+              assert sha(manifest)==OLD
+              entries=json.loads(manifest)["files"]
+              assert len(entries)==len({x["path"] for x in entries})
+              for x in entries:
+                  p=root/x["path"]
+                  assert p.is_file() and not p.is_symlink()
+                  if x["path"]==CONFORMANCE:
+                      actual=p.read_bytes()
+                      assert sha(actual)==E["PATCHED_SOURCE_SHA"] and blob(actual)==E["PATCHED_SOURCE_BLOB"]
+                  else:
+                      assert p.stat().st_size==x["bytes"] and file_sha(p)==x["sha256"]
+              assert {str(p.relative_to(root)) for p in (root/"native-r1-candidate").rglob("*.blood")}=={x["path"] for x in entries if x["path"].endswith(".blood")}
+          def assert_candidate():
+              assert candidate is not None
+              p=W/"clinical-r1-blood"
+              assert p.stat().st_size==candidate["bytes"] and file_sha(p)==candidate["sha256"] and os.access(p,os.X_OK)
+          def source_guard():
+              # Deliberately ask the unchanged artifact module to reject changed scratch
+              # source. We never authorize or package a changed binary with old pins.
+              s="import artifact; assert artifact.SOURCE_MANIFEST_SHA256=="+repr(OLD)+"; " \
+                "\ntry: artifact.verify_sources()\nexcept artifact.ArtifactError as e: assert str(e)=='pinned #31 integration source bytes differ'\nelse: raise AssertionError('old source guard accepted changed source')"
+              command("old_source_guard",[PY["3.12.14"],"-B","-c",s],cwd=PATCHED)
+              pass_stage("old_source_guard",expected_rejection=True)
+          def generate_binding():
+              # A test-only copy of the older fixed-ELF driver: only bind the two strict
+              # identity operands to this run's actual measured candidate. Nothing in
+              # the repository, oracle, cases or expected outcomes is changed.
+              original=(ENGINE/"pilot_closure.py").read_bytes()
+              assert blob(original)==E["CORPUS_BLOB"]
+              before_sha=b'ELF_SHA = "'+OLD_ELF.encode()+b'"'
+              after_sha=b'ELF_SHA = "'+candidate["sha256"].encode()+b'"'
+              before_size=b"len(raw) == 625696"
+              after_size=b"len(raw) == "+str(candidate["bytes"]).encode()
+              assert original.count(before_sha)==original.count(before_size)==1
+              adapted=original.replace(before_sha,after_sha).replace(before_size,after_size)
+              assert adapted.replace(after_sha,before_sha).replace(after_size,before_size)==original
+              x=W/"driver"
+              x.mkdir(mode=0o700)
+              (x/"pilot_closure.py").write_bytes(adapted)
+              diff=(ENGINE/"differential_current.py").read_bytes()
+              assert blob(diff)=="e488a3a8c78f183d5fa3549f22a570757dbd5b4b"
+              (x/"differential_current.py").write_bytes(diff)
+              return x/"pilot_closure.py",sha(adapted)
+          def history_validate(r,p):
+              assert r["scope"]=="synthetic-historical-pilot-closure-proposal"
+              assert r["current_main"]==BASE and r["current_tree"]==E["BASE_TREE"] and r["python"]=="3.12.14"
+              assert r["native"]=="PASS_SCOPED_FIVE_CASES" and r["cases"]==5 and r["invocations"]==30
+              cases={"large-feed-valid-tail":0,"large-feed-invalid-tail":3,
+                     "invalid-seed-before-readable-malformed-feed":2,
+                     "unreadable-input-before-invalid-seed":2,"portable-invalid-mode-u31350":2}
+              assert len(r["observations"])==10 and {(x["case"],x["backend"]) for x in r["observations"]}=={(c,b) for c in cases for b in ("current-python","native")}
+              for x in r["observations"]:
+                  assert set(x["observations"])=={"stdout","existing","absent"}
+                  assert all(v["exit"]==cases[x["case"]] and v["residual"]==[] for v in x["observations"].values())
+                  assert x["portable_literal_expected"] is (x["backend"]=="native" or x["case"]!="portable-invalid-mode-u31350")
+              v=r["direct_linter_vectors"]
+              assert r["direct_linter_count"]==len(v)==237 and r["direct_python_calls"]==240
+              assert len({(x["data_hex"],x["mode"]) for x in v})==237
+              assert sum(not x["python_diagnostics"] for x in v)==27 and sum(x["literal_asserted"] for x in v)==6
+              assert [x["name"] for x in v if x["portable_divergence"]]==["portable-linter-invalid-mode-u31350"]
+              assert r["native_linter"]=="NOT_RUN; source-only gate distinct from CLI ELF"
+              assert r["native_linter_module_sha256"]==E["GENERATED_MODULE"]==file_sha(p)
+              assert p.read_bytes().count(b'\ntest "historical #13 ')==237
+              assert p.read_text().splitlines()[223]=='test "historical #13 portable-linter-invalid-mode-u31350" {'
+          def run_suite(name,n,cache,extra):
+              rc,stdout,stderr=command(name,["blood","test",*extra],cwd=TESTSRC,
+                                       env={**E,"BLOOD_CACHE_DIR":str(cache)},allow_fail=True,limit=240,merged=True)
+              # Read bounded first/last halves; never expose raw test text in the receipt.
+              cap=4*1024*1024
+              size=stdout.stat().st_size+stderr.stat().st_size
+              def bounded(p):
+                  with p.open("rb") as f:
+                      if p.stat().st_size<=cap//2:return f.read(cap//2)
+                      a=f.read(cap//4);f.seek(-cap//4,2);return a+b"\n"+f.read(cap//4)
+              raw=bounded(stdout)+b"\n"+bounded(stderr)
+              truncated=stdout.stat().st_size>cap//2 or stderr.stat().st_size>cap//2
+              r=summarize(raw.decode("utf-8",errors="replace"),(TESTSRC/"historical_linter_regressions.blood").read_text(),rc,truncated,n)
+              stages[name]["observation"]=r
+              if not r["source_only_pass"]:
+                  stages[name]["status"]="FAIL_TEST"
+                  raise RuntimeError("source-only test did not pass")
+              pass_stage(name)
+              assert_candidate()
+              assert file_sha(TESTSRC/"historical_linter_regressions.blood")==E["GENERATED_MODULE"]
+              return r
+          def portable(version,suffix):
+              name="portable_"+suffix
+              dst=W/"reports"/(name+".json")
+              assert_candidate()
+              command(name,[PY[version],"-B",str(ENGINE/"portable_parity.py"),
+                            "--official",str(W/"oracle-original"),"--experimental",str(W/"oracle-hardened"),
+                            "--candidate",str(W/"clinical-r1-blood"),"--report",str(dst)],limit=400)
+              p=report(dst)
+              assert p["binary_sha256"]==candidate["sha256"] and p["native_portable_verdict"]=="PASS_SCOPED_EXPERIMENTAL"
+              assert not p["reference_failures"] and not p["portable_failures"]
+              assert (p["unchanged_passed"],p["adjudicated_passed"],p["extension_passed"])==(83,11,21)
+              assert len(p["cases"])==len({x["name"] for x in p["cases"]})==115
+              assert all(x["portable_exact"] is True for x in p["cases"])
+              pass_stage(name,report=info(dst),cases=115,historical_differences=len(p["historical_native_differences"]))
+              assert_candidate()
+          def strict_a(version,suffix):
+              name="strict_a_"+suffix
+              dst=W/"reports"/(name+".json")
+              assert_candidate()
+              command(name,[PY[version],"-I","-B",str(ENGINE/"policy-a-experiment/policy_a_differential.py"),
+                            "--oracle-base",str(W/"oracle-pre-identity"),"--oracle-a",str(W/"oracle-strict-a"),
+                            "--candidate",str(W/"clinical-r1-blood"),"--candidate-sha256",candidate["sha256"],
+                            "--report",str(dst)],limit=400)
+              p=report(dst)
+              assert p["base_commit"]==E["PRE_IDENTITY"] and p["a_commit"]==E["PYTHON_A_PROOF"]
+              assert p["python_reference"]=="PASS" and p["native"]=="PASS_TECHNICAL_CORPUS_ONLY" and p["failures"]==[]
+              assert p["case_count"]==len(p["observations"])==len({x["case"] for x in p["observations"]})==63
+              assert (p["unique_equal"],p["strict_diagnostic_deltas"],p["base_success_to_a_rejection"])==(13,50,22)
+              for row in p["observations"]:
+                  r=row["results"]
+                  assert set(r)=={"base","a","native"} and all(set(x)=={"stdout","existing","absent"} for x in r.values()) and r["a"]==r["native"]
+              pass_stage(name,report=info(dst),cases=63)
+              assert_candidate()
+          status="FAIL_SCOPED_QUALIFICATION"
+          try:
+              # Baseline source is already Git-verified and pinned by artifact.verify_sources.
+              # Apply only exact reviewed delta to the archive, not the checkout.
+              patch='diff --git a/engines/blood-r1/native-r1-candidate/conformance.blood b/engines/blood-r1/native-r1-candidate/conformance.blood\nindex 48b3583..a595db2 100644\n--- a/engines/blood-r1/native-r1-candidate/conformance.blood\n+++ b/engines/blood-r1/native-r1-candidate/conformance.blood\n@@ -16,24 +16,7 @@ priv fn hex(c: u32, width: u64, digits: str) -> str {\n }\n \n priv fn quoted(s: str) -> str {\n-    let quote = if s.contains("\'") && !s.contains("\\"") { "\\"" } else { "\'" }\n-    let out = quote.clone()\n-    let digits = "0123456789abcdef"\n-    for c in s.chars() {\n-        if c == 9 { out.push("\\\\t") }\n-        else if c == 10 { out.push("\\\\n") }\n-        else if c == 13 { out.push("\\\\r") }\n-        else if !printable(c) {\n-            if c < 256 { out.push("\\\\x${hex(c, 2, digits)}") }\n-            else if c < 65536 { out.push("\\\\u${hex(c, 4, digits)}") }\n-            else { out.push("\\\\U${hex(c, 8, digits)}") }\n-        } else {\n-            if c == 92 || c == quote.byte(0).to_u32() { out.push("\\\\") }\n-            std.text.push_char(mut out, c)\n-        }\n-    }\n-    out.push(quote)\n-    out\n+    lossless_text.repr(lossless_text.from_utf8(s))\n }\n \n priv struct Line {\n'
+              assert sha(patch.encode())==E["MICROFIX_PATCH_SHA"]
+              patchfile=W/"microfix.patch"
+              with patchfile.open("x") as f:f.write(patch)
+              original=(PATCHED/CONFORMANCE).read_bytes()
+              assert sha(original)==E["ORIGINAL_SOURCE_SHA"] and blob(original)==E["ORIGINAL_SOURCE_BLOB"]
+              command("source_delta",["git","apply","--check",str(patchfile)],cwd=W/"source")
+              # The check and application are sequential, same pinned scratch. Preserve
+              # no raw diff; command stdout is ephemeral.
+              a=subprocess.run(["git","apply",str(patchfile)],cwd=W/"source",capture_output=True,timeout=15,check=False)
+              assert a.returncode==0
+              verify_patch_source(PATCHED)
+              pass_stage("source_delta",changed_paths=1)
+              source_guard()
+
+              for name,sub in (("check","check"),("lint","lint")):
+                  command(name,["blood",sub],cwd=SRC,env={**E,"BLOOD_CACHE_DIR":str(W/"build-cache")})
+                  pass_stage(name)
+              command("build",["blood","build","-o",str(W/"clinical-r1-blood")],cwd=SRC,env={**E,"BLOOD_CACHE_DIR":str(W/"build-cache")})
+              p=W/"clinical-r1-blood"
+              assert p.is_file() and os.access(p,os.X_OK) and 64<=p.stat().st_size<=64*1024*1024
+              candidate=info(p)
+              pass_stage("build")
+              # The existing artifact verifier also checks format/architecture/program
+              # headers before rejecting the old digest. Never override its constants.
+              identical=candidate["sha256"]==OLD_ELF
+              if identical:
+                  code="import artifact,sys; from pathlib import Path; artifact.verify_elf(Path(sys.argv[1]).read_bytes())"
+              else:
+                  code="import artifact,sys\nfrom pathlib import Path\ntry: artifact.verify_elf(Path(sys.argv[1]).read_bytes())\nexcept artifact.ArtifactError as e: assert str(e)=='binary differs from independently verified #31 SHA-256'\nelse: raise AssertionError('old ELF guard accepted changed binary')"
+              command("old_elf_guard",[PY["3.12.14"],"-B","-c",code,str(p)],cwd=ENGINE)
+              pass_stage("old_elf_guard",expected_rejection=not identical,bytes_identical_to_old=identical)
+              _,out,_=command("linkage",["readelf","-d",str(p)])
+              assert not re.search(rb"libpython|\((RPATH|RUNPATH)\)",out.read_bytes())
+              pass_stage("linkage")
+              verify_patch_source(PATCHED)
+              assert_candidate()
+
+              # One actual 5x3 Python and 5x3 native historical invocation, plus
+              # generation of the unchanged 237-case native test module. The adapter
+              # changes only binary digest + expected byte length for this build.
+              current="historical_cli"
+              adapter,historical_binding_sha=generate_binding()
+              module=W/"corpus/historical_linter_regressions.blood"
+              _,out,_=command("historical_cli",[PY["3.12.14"],"-B",str(adapter),"--reference",str(W/"oracle-current"),
+                                               "--scratch-parent",str(W/"corpus"),"--candidate",str(p),
+                                               "--emit-linter-tests",str(module)],cwd=adapter.parent,limit=300)
+              history_validate(report(out),module)
+              pass_stage("historical_cli",cases=5,python_invocations=15,native_invocations=15,
+                         linter_cases=237,literal_controls=6,python_direct_linter_calls=240,unicode_portable_divergences=1)
+              assert_candidate()
+              # Copy source before adding the test-only generated module. No generated
+              # module is ever compiled into the measured CLI ELF.
+              current="focal_u31350"
+              TESTSRC.mkdir(mode=0o700,parents=True)
+              for q in SRC.glob("*.blood"): shutil.copyfile(q,TESTSRC/q.name)
+              verify_patch_source(PATCHED)
+              assert {x.name:file_sha(x) for x in TESTSRC.glob("*.blood")}=={x.name:file_sha(x) for x in SRC.glob("*.blood")}
+              shutil.copyfile(module,TESTSRC/module.name)
+              assert file_sha(TESTSRC/module.name)==E["GENERATED_MODULE"]
+              native_focal=run_suite("focal_u31350",1,W/"focal-cache",["-k","portable-linter-invalid-mode-u31350"])
+              native_suite=run_suite("source_suite",263,W/"suite-cache",[])
+              for version,suffix in (("3.11.16","311"),("3.12.14","312")):
+                  portable(version,suffix)
+                  strict_a(version,suffix)
+              assert_candidate()
+              current="publication"
+              assert shutil.which("strace")
+              _,out,_=command("publication",[PY["3.12.14"],"-B",str(ENGINE/"publication_trace.py"),"--candidate",str(p)])
+              z=report(out);assert z["native_publication_gate"]=="PASS_SCOPED" and len(z["cases"])==20
+              pass_stage("publication",cases=20)
+              _,out,_=command("help",[PY["3.12.14"],"-B",str(ENGINE/"portable_help.py"),"--candidate",str(p)])
+              z=report(out);assert z["help_gate"]=="PASS_SCOPED_EXPERIMENTAL" and z["case_count"]==len(z["cases"])==4
+              pass_stage("help",cases=4)
+              current="closure"
+              verify_patch_source(PATCHED)
+              assert_candidate()
+              assert file_sha(TESTSRC/"historical_linter_regressions.blood")==E["GENERATED_MODULE"]
+              assert {x.name:file_sha(x) for x in TESTSRC.glob("*.blood") if x.name!="historical_linter_regressions.blood"}=={x.name:file_sha(x) for x in SRC.glob("*.blood")}
+              assert subprocess.run(["git","diff","--quiet"],cwd=REPO,check=False).returncode==0
+              sys.path.insert(0,str(ENGINE))
+              import artifact
+              artifact.verify_sources()
+              assert artifact.PROVEN_BINARY_SHA256==OLD_ELF and artifact.SOURCE_MANIFEST_SHA256==OLD
+              assert blob((ENGINE/"pilot_closure.py").read_bytes())==E["CORPUS_BLOB"]
+              pass_stage("closure")
+              assert all(stages[x]["status"]=="PASS" for x in names)
+              status="PASS_SCOPED_SOURCE_QUALIFICATION_NOT_STAGING"
+          except Exception:
+              if stages[current]["status"] not in ("TIMEOUT","FAIL_COMMAND","FAIL_TEST"):
+                  stages[current]["status"]="FAIL_VALIDATION"
+              # Closed stage name/status only; no traceback, test names, output or path.
+          finally:
+              receipt={"schema":"blood-r1-unicode-repr-qualification-v1","repo":E["GITHUB_REPOSITORY"],
+                "run_id":E["GITHUB_RUN_ID"],"run_attempt":1,"base_commit":BASE,"base_tree":E["BASE_TREE"],
+                "head_commit":E["EXPECTED_HEAD"],"head_tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],cwd=REPO,text=True).strip(),
+                "previous_head":E["PREVIOUS_HEAD"],"old_source_manifest_sha256":OLD,
+                "old_proven_elf_sha256":OLD_ELF,"old_proven_elf_bytes":625696,
+                "microfix_patch_sha256":E["MICROFIX_PATCH_SHA"],"patched_source_sha256":E["PATCHED_SOURCE_SHA"],
+                "patched_source_blob":E["PATCHED_SOURCE_BLOB"],"reviewed_source_only_tree":E["MICROFIX_TREE"],
+                "generated_module_sha256":E["GENERATED_MODULE"],"corpus_blob":E["CORPUS_BLOB"],
+                "candidate_measured_elf":candidate,"scratch_historical_binding_sha256":historical_binding_sha,
+                "stages":stages,"status":status,"staging_smoke":"BLOCKED_PINNED_ARTIFACT",
+                "staging_artifact":"NOT_RUN_NO_NEW_PIN","coverage_measured":False,
+                "clinical_approved":False,"promotion_eligible":False,
+                "official_python_unchanged":True}
+              assert E["GITHUB_RUN_ATTEMPT"]=="1" and E["GITHUB_RUN_ID"].isdigit()
+              assert E["GITHUB_REPOSITORY"]=="fegome90-cmd/compilador_clinico"
+              raw=(json.dumps(receipt,sort_keys=True,indent=2)+"\n").encode()
+              assert len(raw)<=16384
+              with PUBLIC.open("xb") as f:f.write(raw)
+          PY
+
+      - name: Ensure a bounded receipt exists even if setup or qualification fails
+        id: receipt
+        if: ${{ always() && steps.scope.outcome == 'success' }}
+        env:
+          SETUP_OUTCOME: "${{ steps.setup.outcome }}"
+          QUALIFICATION_OUTCOME: "${{ steps.qualification.outcome }}"
+        run: |
+          set -euo pipefail
+          if test ! -s "$QUAL_WORK/public/receipt.json"; then
+            python3 -B - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          e=os.environ
+          stages={"setup":e["SETUP_OUTCOME"],"qualification":e["QUALIFICATION_OUTCOME"]}
+          assert all(v in ("success","failure","cancelled","skipped") for v in stages.values())
+          receipt={"schema":"blood-r1-unicode-repr-qualification-v1","repo":e["GITHUB_REPOSITORY"],
+            "run_id":e["GITHUB_RUN_ID"],"run_attempt":1,"base_commit":e["BASE_MAIN"],"base_tree":e["BASE_TREE"],
+            "head_commit":e["EXPECTED_HEAD"],"head_tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+            "previous_head":e["PREVIOUS_HEAD"],"microfix_patch_sha256":e["MICROFIX_PATCH_SHA"],
+            "old_source_manifest_sha256":e["OLD_MANIFEST"],"old_proven_elf_sha256":e["OLD_ELF"],
+            "old_proven_elf_bytes":625696,"candidate_measured_elf":None,
+            "status":"FAIL_NO_QUALIFICATION_RECEIPT","incomplete_steps":stages,
+            "staging_smoke":"BLOCKED_PINNED_ARTIFACT","staging_artifact":"NOT_RUN_NO_NEW_PIN",
+            "coverage_measured":False,"clinical_approved":False,"promotion_eligible":False}
+          assert e["GITHUB_RUN_ID"].isdigit() and e["GITHUB_RUN_ATTEMPT"]=="1"
+          raw=(json.dumps(receipt,sort_keys=True,indent=2)+"\n").encode()
+          assert len(raw)<=16384
+          with (Path(e["QUAL_WORK"])/"public/receipt.json").open("xb") as f:f.write(raw)
+          PY
+          fi
+          test "$(stat -c %s "$QUAL_WORK/public/receipt.json")" -le 16384
+
+      - name: Retain only bounded public receipt; never artifact binary or logs
+        if: ${{ always() && steps.receipt.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-r1-unicode-repr-qualification-receipt
+          path: ${{ env.QUAL_WORK }}/public/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Preserve failure status and forbid staging or promotion
+        if: ${{ always() && steps.scope.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -B -c 'import json,os,sys; from pathlib import Path; r=json.loads((Path(os.environ["QUAL_WORK"])/"public/receipt.json").read_bytes()); sys.exit(0 if r["status"]=="PASS_SCOPED_SOURCE_QUALIFICATION_NOT_STAGING" and set(r["stages"])==set("source_delta old_source_guard check lint build old_elf_guard linkage historical_cli focal_u31350 source_suite portable_311 strict_a_311 portable_312 strict_a_312 publication help closure".split()) and all(s["status"]=="PASS" for s in r["stages"].values()) and r["clinical_approved"] is False and r["promotion_eligible"] is False and r["staging_smoke"]=="BLOCKED_PINNED_ARTIFACT" else 1)' || { echo "::error::Source qualification did not pass; staging remains blocked."; exit 1; }

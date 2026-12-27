@@ -10,11 +10,11 @@ not unrestricted nursing notes or the broader OKF corpus.
 
 ## Anchors and contract
 
-- Current canonical Python: main 6bd3407724a76ffb30be891b9e6759911c769186, strict A (#30 squash).
+- Canonical Python source: 6bd3407724a76ffb30be891b9e6759911c769186, strict A (#30 squash); main be29ea42e2496cb5908e6024d07fbe9f43998065 preserves those source bytes.
   Reject every valid repeated identity; no winner or replay deduction.
-- Reviewed native source: #31 d85f272ac8199e68d6204557e0b4cbd59f2e86f3, its exact 19 Blood files and
-  strict-A harness. Reviewed root tree is a3a5981c18edbfa55f2e9b8468e7e58345dab784.
-  #25 and #26 remain historical evidence.
+- Reviewed native source: the #35 Unicode diagnostic-only correction at 8a41126b40da38d1414048fefa8cbe0987d4f9c2.
+  Reviewed root tree is c01f07fbf20bbfa89ece88c04bf86085e7175c1f; the same 19 Blood source paths remain.
+  #25, #26 and #31/#34 remain historical, scoped evidence, not current runtime authority.
 - Preserve original/hardened Python references d46de752/36bb1df for the
   frozen portable corpus; pre-A main a0553bece28b0191b1d07253dc53e33edd8b7f06 for historical strict-A deltas.
   The strict-A harness reports verified #30 head 4ff910bd715a8160b2bda902a986f7aca664c4a4; CI must prove
@@ -28,21 +28,25 @@ not unrestricted nursing notes or the broader OKF corpus.
 - Blood v0.0.23, upstream tag commit `f3fc22cb0beab5bef698feaf274a7d472deb61af`,
   Linux x86_64 release archive SHA-256
   `22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a`.
-  #31 run 51994828767: 26 native tests, 115 portable and 63 strict-A cases,
-  same ELF (625696 bytes, SHA-256 29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4). Verified experiment receipt SHA-256
-  2b036fc2ad909c6958e5d96a9541f4dc96e95b4b1f04734d1ce70ee3a408997f. No staged archive emitted. Newly reviewed staging CI must rebuild
-  and match this digest or fail for review; no automatic repin.
+  Historical #31 run 51994828767 qualified the previous ELF (29a94fe3eb52ae44a98796c4aa218e19be5f664a3d1fa085b1c474316eba8ca4).
+  #35 scratch qualification run 52016801743 independently verified the one Unicode
+  diagnostic-only correction: focal 1/1, source 263/263, historical CLI 15+15,
+  portable 115 and strict-A 63 per pinned interpreter, publication 20, help 4.
+  Observed ELF is 612768 bytes, SHA-256 7083b698d7fd2a2f11dd3e1bf23ffbf46739fe79c33c6ee763129f9c93b75caa.
+  Qualification receipt SHA-256 d8a8efdc412ac2fbce93f7bc30fadc477842866ff4dcb5ebb6834164bf77711d.
+  Staging was not run in that experiment; separately authorized CI must rebuild and
+  match this digest, validate source provenance and exercise explicit staging. No automatic repin.
 
 ## Boundary and distribution
 
-A proposal-only CI builds the exact reviewed source on Ubuntu 24.04/Linux
-x86_64, runs native checks, and creates a version-bound two-member uncompressed
-USTAR archive (`clinical-compiler-blood`, `manifest.json`). It verifies the
-actual staged ELF, original/hardened portable comparisons and strict-A equivalence against current merged main, literal portable/help
-expectations, atomic publication faults, and the explicit canonical Python
-entry point. Two jobs must produce byte-identical candidate archives and
-matching receipts. Only after each matrix passes, CI uploads synthetic review artifacts with 14-day
-retention, not executable GitHub releases, and no distribution to users.
+A proposal-only staging CI independently rebuilds the exact qualified source on
+Ubuntu 24.04/Linux x86_64 with the pinned toolchain and requires the measured ELF
+identity before creating a version-bound two-member uncompressed USTAR archive
+(`clinical-compiler-blood`, `manifest.json`) in private runner scratch. It verifies
+canonical archive bytes, the staged ELF and manifest, control-plane regressions,
+and 14 explicit-engine smoke cases per pinned Python interpreter. Two isolated
+jobs must match binary, archive and manifest digests. Only bounded receipt JSON
+is uploaded with 14-day retention; no executable, archive or raw logs leave CI.
 Only Linux x86_64 has native evidence; no macOS/Windows/ARM claim.
 
 `artifact.py` is a standard-library **offline control-plane** utility. It
@@ -87,13 +91,14 @@ reviewed invocation and destination (no automatic deletion or execution).
 
 ## Acceptance and authority
 
-Previous #26 evidence is historical. #31 adds strict A to the portable
-candidate, not an approved clinical runtime. New isolated CI must verify 26
-native tests, 115 portable cases (83 unchanged, 11 adjudicated, 21 extensions),
-63 strict-A cases (13 unchanged, 50 diagnostic changes, 22 prior successes
-now rejected), 20 publication/fault cases on Python 3.12, four help and 14
-explicit-selection smoke cases per matrix, and identical canonical archives.
-Report receipts bind source, merged Python, and actual tested binary. The
+Previous #26 and #31/#34 evidence is historical. #35 qualified the revised
+Unicode diagnostic repr only; no accepted document glyph, selection, identity,
+or Python contract changed. Existing behavior gates ran on the exact measured
+ELF in run 52016801743. Reuse that evidence only if both independent staging
+builds reproduce its exact SHA-256 and source inventory. Staging must still
+pass the 15 structural artifact tests and 14 explicit-selection smoke cases per
+matrix, and compare canonical archive/manifest receipts. No clinical approval,
+activation or source coverage claim follows from a staging PASS. The
 unchanged strict-A harness retains its original #30-head reference identity;
 workflow proves current merged main has identical source/test bytes. Required
 Python CI and all promotion gates remain unchanged. Non-executable structural
